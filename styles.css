@@ -886,6 +886,25 @@ button, input {
   font-size: 12px;
   color: var(--muted);
 }
+.accordion-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+.acc-action-btn {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.acc-action-btn:active {
+  background: var(--border);
+}
 .photo-btn {
   flex-shrink: 0;
   padding: 5px 9px;

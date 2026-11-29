@@ -944,7 +944,6 @@
                     </div>
                   </div>
                   <button class="expand-chevron ${isOpen ? 'open' : ''}" data-expand-id="${escHtml(it.id)}" type="button" aria-label="用途・代替を開閉" aria-expanded="${isOpen ? 'true' : 'false'}">${isOpen ? '▴' : '▾'}</button>
-                  <button class="more-btn compact" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
                 </div>
                 ${isOpen ? `
                   <div class="item-accordion">
@@ -960,6 +959,10 @@
                         `).join('')}
                       </div>
                     ` : `<div class="usage-empty">個別レシピ紐づけなし（常備・汎用）</div>`}
+                    <div class="accordion-actions">
+                      <button class="acc-action-btn" data-note-id="${escHtml(it.id)}" type="button">✏️ メモ編集</button>
+                      <button class="acc-action-btn" data-skip-id="${escHtml(it.id)}" type="button">⏭ 今週パス</button>
+                    </div>
                   </div>
                 ` : ''}
               </div>
@@ -1090,6 +1093,22 @@
         e.stopPropagation();
         const it = itemById[btn.dataset.moreId];
         if (it) openItemSheet(it);
+      };
+    });
+
+    main.querySelectorAll('[data-note-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const it = itemById[btn.dataset.noteId];
+        if (it) openItemSheet(it);
+      };
+    });
+
+    main.querySelectorAll('[data-skip-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        ui.expandedItemId = null;
+        handleToggleSkip(btn.dataset.skipId);
       };
     });
 
