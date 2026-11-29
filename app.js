@@ -258,7 +258,8 @@
       id: ex.id,
       category: CATEGORY_META[ex.category] ? ex.category : guessCategory(ex.name),
       name: ex.name,
-      qty: '臨時',
+      qty: ex.tag || '臨時',
+      tag: ex.tag || 'ついで',
       note: '',
       isExtra: true,
       extraChecked: !!ex.checked
@@ -926,7 +927,7 @@
                     <div class="item-body" data-more-id="${escHtml(it.id)}">
                       <div class="item-line">
                         <span class="item-name">${escHtml(it.name)}</span>
-                        <span class="extra-tag">ついで</span>
+                        <span class="extra-tag">${escHtml(it.tag || 'ついで')}</span>
                       </div>
                     </div>
                     <button class="more-btn compact" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
