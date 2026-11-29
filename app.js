@@ -553,7 +553,10 @@
   }
 
   // ---- Recipe Photo Lightbox Modal ----
-  function openPhotoModal(fileId, title) {
+  const photoCache = {};
+  let currentPhotoReqId = 0;
+
+  async function openPhotoModal(fileId, title) {
     if (!fileId) return;
     const modal = document.getElementById('photoModal');
     const titleEl = document.getElementById('photoModalTitle');
@@ -575,28 +578,40 @@
     fallback.classList.add('hidden');
     modal.classList.remove('hidden');
 
-    let step = 0;
-    const urls = [
-      `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200`,
-      `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}`
-    ];
-
+    const reqId = ++currentPhotoReqId;
     img.onload = () => {
+      if (reqId !== currentPhotoReqId) return;
       spinner.classList.add('hidden');
       fallback.classList.add('hidden');
       img.classList.remove('hidden');
     };
     img.onerror = () => {
-      step++;
-      if (step < urls.length) {
-        img.src = urls[step];
-      } else {
-        spinner.classList.add('hidden');
-        img.classList.add('hidden');
-        fallback.classList.remove('hidden');
-      }
+      if (reqId !== currentPhotoReqId) return;
+      spinner.classList.add('hidden');
+      img.classList.add('hidden');
+      fallback.classList.remove('hidden');
     };
-    img.src = urls[0];
+
+    if (photoCache[fileId]) {
+      img.src = photoCache[fileId];
+      return;
+    }
+
+    try {
+      const res = await apiGet({ action: 'photo', id: fileId });
+      if (reqId !== currentPhotoReqId) return;
+      if (res && res.dataUrl) {
+        photoCache[fileId] = res.dataUrl;
+        img.src = res.dataUrl;
+      } else {
+        throw new Error('empty_photo');
+      }
+    } catch (err) {
+      if (reqId !== currentPhotoReqId) return;
+      spinner.classList.add('hidden');
+      img.classList.add('hidden');
+      fallback.classList.remove('hidden');
+    }
   }
 
   function closePhotoModal() {
