@@ -118,25 +118,22 @@ async def sync_alexa_shopping_list() -> int:
             raise RuntimeError(f"GAS add_extra failed: {gas_body}")
         print(f"Synced to GAS successfully (stateVersion={gas_body.get('stateVersion')})")
 
-        # 4. 取り込んだアイテムを Alexa 側で完了 (COMPLETE) に更新
-        completed = 0
+        # 4. 取り込んだアイテムを Alexa 側から削除
+        deleted = 0
         for it in active_items:
             item_id = it.get("itemId")
             version = it.get("version", 1)
             if not item_id:
                 continue
-            _, put_res = await api._http_wrapper.session_request(
-                method=HTTPMethod.PUT,
+            _, del_res = await api._http_wrapper.session_request(
+                method=HTTPMethod.DELETE,
                 url=f"{base_url}/alexashoppinglists/api/v2/lists/{list_id}/items/{item_id}?version={version}",
-                input_data={
-                    "itemAttributesToUpdate": [{"type": "itemStatus", "value": "COMPLETE"}],
-                    "itemAttributesToRemove": [],
-                },
+                input_data={},
                 json_data=True,
             )
-            if put_res and put_res.status == 200:
-                completed += 1
-        print(f"Marked {completed}/{len(active_items)} items as COMPLETE in Alexa.")
+            if del_res and del_res.status == 200:
+                deleted += 1
+        print(f"Deleted {deleted}/{len(active_items)} items from Alexa shopping list.")
         return 0
 
 
