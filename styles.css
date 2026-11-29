@@ -97,7 +97,7 @@ button, input {
 .week-trigger:active { transform: scale(0.985); }
 
 .week-title {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
@@ -170,7 +170,7 @@ button, input {
   color: var(--muted);
 }
 .remain-num {
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -212,7 +212,7 @@ button, input {
   border-radius: 16px;
   background: var(--card);
   border: 1.5px solid var(--border);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
   box-shadow: var(--shadow);
@@ -249,7 +249,7 @@ button, input {
   border: 1px solid var(--border);
 }
 .cat-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
 }
 .cat-count {
@@ -263,7 +263,7 @@ button, input {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 15px 12px 15px 14px;
+  padding: 12px 10px 12px 12px;
   border-radius: 18px;
   background: var(--card);
   border: 1.5px solid var(--border);
@@ -278,8 +278,8 @@ button, input {
 }
 
 .check-circle {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   border: 2.5px solid var(--muted);
   flex-shrink: 0;
@@ -303,7 +303,7 @@ button, input {
 }
 
 .item-name {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.3;
   word-break: break-word;
@@ -315,7 +315,7 @@ button, input {
   border-radius: 10px;
   background: var(--bg);
   border: 1px solid var(--border);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
   color: var(--primary);
   max-width: 48%;
@@ -325,7 +325,7 @@ button, input {
 
 .item-note {
   margin-top: 6px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--warning);
   line-height: 1.35;
@@ -420,7 +420,7 @@ button, input {
   border-radius: 13px;
   background: var(--bg);
   border: none;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   text-align: left;
   cursor: pointer;
@@ -437,12 +437,12 @@ button, input {
 /* Complete button */
 .complete-btn {
   width: 100%;
-  padding: 16px;
+  padding: 14px;
   border-radius: 18px;
   border: none;
   background: var(--success);
   color: #ffffff;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 900;
   cursor: pointer;
   box-shadow: var(--shadow);
@@ -490,12 +490,12 @@ button, input {
   color: var(--muted);
 }
 .menu-main {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.35;
 }
 .menu-sub {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--muted);
   line-height: 1.45;
 }
