@@ -819,37 +819,42 @@
             <span class="cat-title">${CATEGORY_META[catId] || catId}</span>
             <span class="cat-count">${list.length}品</span>
           </div>
+          <div class="cat-list">
           ${list.map((it) => {
             const isOpen = !it.isExtra && ui.expandedItemId === it.id;
             const uses = isOpen ? findMenusUsingItemDetailed(it) : [];
             if (it.isExtra) {
               return `
-                <div class="item-card" data-check-id="${escHtml(it.id)}">
-                  <div class="check-circle" aria-hidden="true"></div>
-                  <div class="item-body">
-                    <div class="item-top">
-                      <span class="item-name">${escHtml(it.name)} <span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);vertical-align:middle;">ついで</span></span>
+                <div class="item-wrap">
+                  <div class="item-card compact">
+                    <button class="check-hit" data-check-id="${escHtml(it.id)}" type="button" aria-label="${escHtml(it.name)}をカゴに入れる">
+                      <span class="check-circle" aria-hidden="true"></span>
+                    </button>
+                    <div class="item-body" data-more-id="${escHtml(it.id)}">
+                      <div class="item-line">
+                        <span class="item-name">${escHtml(it.name)}</span>
+                        <span class="extra-tag">ついで</span>
+                      </div>
                     </div>
+                    <button class="more-btn compact" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
                   </div>
-                  <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
                 </div>
               `;
             }
+            const inlineMeta = [it.qty, it.note ? `(${it.note})` : ''].filter(Boolean).join(' ');
             return `
               <div class="item-wrap">
-                <div class="item-card">
+                <div class="item-card compact">
                   <button class="check-hit" data-check-id="${escHtml(it.id)}" type="button" aria-label="${escHtml(it.name)}をカゴに入れる">
                     <span class="check-circle" aria-hidden="true"></span>
                   </button>
                   <div class="item-body" data-expand-id="${escHtml(it.id)}">
-                    <div class="item-top">
-                      <span class="item-name">${escHtml(it.name)}</span>
-                      <span class="item-qty">${escHtml(it.qty)}</span>
+                    <div class="item-line">
+                      <span class="item-name">${escHtml(it.name)}</span>${inlineMeta ? `<span class="item-meta">：${escHtml(inlineMeta)}</span>` : ''}
                     </div>
-                    ${it.note ? `<div class="item-note">💡 ${escHtml(it.note)}</div>` : ''}
                   </div>
-                  <button class="expand-btn ${isOpen ? 'open' : ''}" data-expand-id="${escHtml(it.id)}" type="button" aria-expanded="${isOpen ? 'true' : 'false'}">用途・代替 ${isOpen ? '▴' : '▾'}</button>
-                  <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
+                  <button class="expand-chevron ${isOpen ? 'open' : ''}" data-expand-id="${escHtml(it.id)}" type="button" aria-label="用途・代替を開閉" aria-expanded="${isOpen ? 'true' : 'false'}">${isOpen ? '▴' : '▾'}</button>
+                  <button class="more-btn compact" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
                 </div>
                 ${isOpen ? `
                   <div class="item-accordion">
@@ -870,6 +875,7 @@
               </div>
             `;
           }).join('')}
+          </div>
         </section>
       `;
     });

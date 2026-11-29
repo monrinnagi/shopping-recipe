@@ -68,17 +68,17 @@ button, input {
   z-index: 20;
   background: var(--card);
   border-bottom: 1px solid var(--border);
-  padding: calc(10px + env(safe-area-inset-top)) 14px 12px;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 7px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 5px;
   box-shadow: var(--shadow);
 }
 
 .header-row1 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .week-trigger {
@@ -86,11 +86,11 @@ button, input {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
   background: var(--bg);
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   cursor: pointer;
   text-align: left;
 }
@@ -124,11 +124,11 @@ button, input {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 11px;
-  border-radius: 14px;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 10px;
   background: var(--bg);
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
@@ -170,7 +170,7 @@ button, input {
   color: var(--muted);
 }
 .remain-num {
-  font-size: 24px;
+  font-size: 19px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -179,7 +179,7 @@ button, input {
 .progress-track {
   flex: 1;
   max-width: 210px;
-  height: 10px;
+  height: 7px;
   border-radius: 999px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -195,10 +195,10 @@ button, input {
 /* Main content */
 .app-main {
   flex: 1;
-  padding: 14px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 /* 1-line stock launcher */
@@ -207,22 +207,21 @@ button, input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 14px;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
   background: var(--card);
-  border: 1.5px solid var(--border);
-  font-size: 14px;
+  border: 1px solid var(--border);
+  font-size: 13px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: var(--shadow);
 }
 .stock-launcher:active { transform: scale(0.985); }
 
 .stock-badge {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg);
   color: var(--muted);
@@ -232,30 +231,38 @@ button, input {
   color: var(--primary-fg);
 }
 
-/* Category Section */
+/* Category Section (Apple Notes high-density style) */
 .cat-section {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 0;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  overflow: hidden;
 }
 
 .cat-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 12px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
+  padding: 4px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
 }
 .cat-title {
-  font-size: 13px;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
 }
 .cat-count {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--muted);
+}
+.cat-list {
+  display: flex;
+  flex-direction: column;
 }
 
 /* Big Supermarket Item Card */
@@ -725,48 +732,110 @@ button, input {
   text-align: center;
 }
 
-/* Item Accordion & Check Hit Area */
+/* Item Accordion & Check Hit Area (High-density 1-line compact style) */
 .item-wrap {
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-bottom: 1px solid var(--border);
   background: var(--card);
-  border: 1.5px solid var(--border);
-  box-shadow: var(--shadow);
-  overflow: hidden;
 }
-.item-wrap .item-card {
+.item-wrap:last-child {
+  border-bottom: none;
+}
+.item-wrap .item-card.compact {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 4px 0 0;
+  gap: 2px;
   border: none;
   border-radius: 0;
   box-shadow: none;
   background: transparent;
+  cursor: default;
+}
+.item-wrap .item-card.compact:active {
+  transform: none;
 }
 .check-hit {
+  width: 42px;
+  min-height: 38px;
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px;
-  margin: -6px 0 -6px -6px;
+  padding: 0;
+  margin: 0;
   background: transparent;
   border: none;
   cursor: pointer;
   flex-shrink: 0;
 }
-.expand-btn {
-  flex-shrink: 0;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
+.check-hit:active .check-circle {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.item-card.compact .check-circle {
+  width: 20px;
+  height: 20px;
+  border-width: 1.75px;
+}
+.item-card.compact .item-body {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 4px 7px 0;
+  cursor: pointer;
+}
+.item-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+.item-card.compact .item-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.item-meta {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.extra-tag {
   font-size: 11px;
   font-weight: 800;
-  color: var(--primary);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.expand-btn.open {
+  padding: 1px 5px;
+  margin-left: 5px;
+  border-radius: 5px;
   background: var(--primary-soft);
-  border-color: var(--primary);
+  color: var(--primary);
+  vertical-align: middle;
+}
+.expand-chevron {
+  flex-shrink: 0;
+  width: 26px;
+  height: 34px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.expand-chevron.open {
+  color: var(--primary);
+}
+.more-btn.compact {
+  width: 26px;
+  height: 34px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--muted);
 }
 .item-accordion {
   padding: 10px 12px 12px;
