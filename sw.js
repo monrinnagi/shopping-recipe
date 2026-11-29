@@ -1,4 +1,5 @@
-const CACHE_NAME = 'shopping-recipe-v6';
+const CACHE_NAME = 'shopping-recipe-v7';
+const PHOTO_CACHE_NAME = 'shopping-recipe-photos-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -19,7 +20,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== PHOTO_CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });

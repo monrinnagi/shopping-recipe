@@ -305,6 +305,7 @@
       saveCache();
       setSyncVisual('synced', '同期');
       render();
+      prefetchCurrentWeekPhotos();
       return true;
     } catch (err) {
       if (String(err.message).includes('forbidden')) {
@@ -497,6 +498,7 @@
     saveCache();
     closeSheet();
     render();
+    prefetchCurrentWeekPhotos();
     enqueueAction({
       action: 'select_week',
       series: data.state.activeSeries,
@@ -552,9 +554,92 @@
     document.getElementById('sheetOverlay').classList.add('hidden');
   }
 
-  // ---- Recipe Photo Lightbox Modal ----
+  // ---- Recipe Photo Lightbox Modal (Persistent Cache + Prefetch) ----
+  const PHOTO_CACHE_NAME = 'shopping-recipe-photos-v1';
   const photoCache = {};
+  const photoInFlight = {};
   let currentPhotoReqId = 0;
+
+  function photoCacheKey(fileId) {
+    return `${location.origin}/__photo_cache__/${encodeURIComponent(fileId)}`;
+  }
+
+  async function readPersistentPhoto(fileId) {
+    if (!('caches' in window)) return null;
+    try {
+      const cache = await caches.open(PHOTO_CACHE_NAME);
+      const res = await cache.match(photoCacheKey(fileId));
+      if (!res) return null;
+      return await res.text();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function writePersistentPhoto(fileId, dataUrl) {
+    if (!('caches' in window) || !dataUrl) return;
+    try {
+      const cache = await caches.open(PHOTO_CACHE_NAME);
+      await cache.put(
+        photoCacheKey(fileId),
+        new Response(dataUrl, { headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
+      );
+    } catch (e) {}
+  }
+
+  function loadPhotoDataUrl(fileId) {
+    if (photoCache[fileId]) return Promise.resolve(photoCache[fileId]);
+    if (photoInFlight[fileId]) return photoInFlight[fileId];
+
+    const p = (async () => {
+      const cached = await readPersistentPhoto(fileId);
+      if (cached) {
+        photoCache[fileId] = cached;
+        return cached;
+      }
+      const res = await apiGet({ action: 'photo', id: fileId });
+      if (res && res.dataUrl) {
+        photoCache[fileId] = res.dataUrl;
+        writePersistentPhoto(fileId, res.dataUrl);
+        return res.dataUrl;
+      }
+      throw new Error('empty_photo');
+    })().finally(() => {
+      delete photoInFlight[fileId];
+    });
+
+    photoInFlight[fileId] = p;
+    return p;
+  }
+
+  let prefetchToken = 0;
+  function prefetchCurrentWeekPhotos() {
+    if (!accessKey || !data.menus || !data.menus.length) return;
+    const st = data.state;
+    const ids = data.menus
+      .filter((m) => m.series === st.activeSeries && m.week === st.activeWeek && m.image_file_id)
+      .sort((a, b) => a.dayNum - b.dayNum)
+      .map((m) => m.image_file_id)
+      .filter((id, idx, arr) => arr.indexOf(id) === idx);
+
+    if (!ids.length) return;
+    const myToken = ++prefetchToken;
+
+    setTimeout(async () => {
+      // 2並列で控えめにバックグラウンド先読み
+      let cursor = 0;
+      async function worker() {
+        while (cursor < ids.length && myToken === prefetchToken) {
+          const id = ids[cursor++];
+          if (photoCache[id]) continue;
+          try {
+            await loadPhotoDataUrl(id);
+          } catch (e) {}
+        }
+      }
+      await Promise.all([worker(), worker()]);
+    }, 600);
+  }
 
   async function openPhotoModal(fileId, title) {
     if (!fileId) return;
@@ -592,20 +677,10 @@
       fallback.classList.remove('hidden');
     };
 
-    if (photoCache[fileId]) {
-      img.src = photoCache[fileId];
-      return;
-    }
-
     try {
-      const res = await apiGet({ action: 'photo', id: fileId });
+      const dataUrl = await loadPhotoDataUrl(fileId);
       if (reqId !== currentPhotoReqId) return;
-      if (res && res.dataUrl) {
-        photoCache[fileId] = res.dataUrl;
-        img.src = res.dataUrl;
-      } else {
-        throw new Error('empty_photo');
-      }
+      img.src = dataUrl;
     } catch (err) {
       if (reqId !== currentPhotoReqId) return;
       spinner.classList.add('hidden');
