@@ -201,7 +201,31 @@ button, input {
   gap: 10px;
 }
 
-/* 1-line stock launcher */
+/* 1-line stock launcher & Alexa sync row */
+.top-quick-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.top-quick-row .stock-launcher {
+  flex: 1;
+  width: auto;
+}
+.alexa-sync-btn {
+  flex-shrink: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.alexa-sync-btn:active { background: var(--primary-soft); }
+.alexa-sync-btn:disabled { opacity: 0.55; cursor: default; }
+
 .stock-launcher {
   width: 100%;
   display: flex;

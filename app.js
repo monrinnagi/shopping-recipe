@@ -892,10 +892,13 @@
 
     const order = normalizeOrder(st.categoryOrder);
     let html = `
-      <button id="openStockBtn" class="stock-launcher" type="button">
-        <span>🏠 出発前ストック確認</span>
-        <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 買う ›' : '確認する ›'}</span>
-      </button>
+      <div class="top-quick-row">
+        <button id="openStockBtn" class="stock-launcher" type="button">
+          <span>🏠 ストック確認</span>
+          <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 ›' : '確認 ›'}</span>
+        </button>
+        <button id="alexaSyncBtn" class="alexa-sync-btn" type="button">🔄 Alexa取込</button>
+      </div>
     `;
 
     let any = false;
@@ -1037,6 +1040,28 @@
 
     // Bind events
     document.getElementById('openStockBtn').onclick = openStockSheet;
+    document.getElementById('alexaSyncBtn').onclick = async () => {
+      const btn = document.getElementById('alexaSyncBtn');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '⏳ 取込中…';
+      try {
+        await apiPost({ action: 'trigger_alexa_sync' });
+        showToast('🔄 Alexaリストを取込中…（約20秒で自動反映）');
+      } catch (err) {
+        const msg = String(err && err.message || '');
+        if (msg.includes('github_pat_not_set')) {
+          showToast('⚠️ 初期設定（GitHubトークン）が未完了です');
+        } else {
+          showToast('⚠️ Alexa取込の起動に失敗しました');
+        }
+      } finally {
+        setTimeout(() => {
+          const b = document.getElementById('alexaSyncBtn');
+          if (b) { b.disabled = false; b.textContent = '🔄 Alexa取込'; }
+        }, 4000);
+      }
+    };
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
     const extraInp = document.getElementById('extraInput');

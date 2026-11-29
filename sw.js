@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shopping-recipe-v10';
+const CACHE_NAME = 'shopping-recipe-v11';
 const PHOTO_CACHE_NAME = 'shopping-recipe-photos-v1';
 const ASSETS = [
   './',
