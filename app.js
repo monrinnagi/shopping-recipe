@@ -14,7 +14,7 @@
     frozen: '❄️ 冷凍',
     dry: '🥫 缶詰・乾物・麺',
     stock_buy: '🧂 ストック補充',
-    extra: '🛍️ ついで買い'
+    other: '🧴 日用品・その他'
   };
   const DEFAULT_CAT_ORDER = Object.keys(CATEGORY_META);
 
@@ -46,12 +46,37 @@
     tab: 'shop',
     doneOpen: false,
     expandedMenuDay: null,
+    extraCat: null,
+    extraDraft: '',
     syncState: 'synced' // 'synced' | 'syncing' | 'offline'
   };
 
   let pendingQueue = [];
 
   // ---- Utilities ----
+  function normalizeOrder(order) {
+    const base = (order && order.length ? order : DEFAULT_CAT_ORDER).filter((c) => CATEGORY_META[c]);
+    DEFAULT_CAT_ORDER.forEach((c) => { if (base.indexOf(c) < 0) base.push(c); });
+    return base;
+  }
+
+  const GUESS_RULES = [
+    ['frozen', ['冷凍', 'アイス']],
+    ['meat', ['肉', 'ひき肉', 'ハム', 'ベーコン', 'ソーセージ', 'ウインナー', 'ささみ', '手羽']],
+    ['fish', ['魚', '鮭', 'さば', 'いわし', 'えび', 'エビ', 'しらす', 'まぐろ', 'ぶり', 'あじ']],
+    ['chilled', ['牛乳', '豆腐', '納豆', 'ヨーグルト', 'チーズ', 'バター', '卵', 'たまご', 'キムチ', '豆乳', 'ちくわ', '練り']],
+    ['dry', ['缶', '乾', '麺', 'パスタ', 'うどん', '米', '調味', '油', 'しょうゆ', '醤油', '味噌', 'みそ', '砂糖', '塩', 'おやつ', 'お菓子']],
+    ['veg', ['野菜', 'キャベツ', 'レタス', 'トマト', 'きゅうり', 'ねぎ', 'ネギ', '玉ねぎ', 'にんじん', '大根', '果物', 'りんご', 'バナナ', 'みかん', 'きのこ']],
+    ['other', ['ラップ', '洗剤', 'ティッシュ', 'トイレ', 'ゴミ袋', 'シャンプー', '電池', '犬', 'ペット', 'スポンジ', 'アルミ', 'キッチンペーパー']]
+  ];
+  function guessCategory(name) {
+    const n = String(name || '');
+    if (!n) return 'other';
+    for (const [cat, words] of GUESS_RULES) {
+      if (words.some((w) => n.indexOf(w) >= 0)) return cat;
+    }
+    return 'other';
+  }
   function escHtml(s) {
     return String(s || '')
       .replace(/&/g, '&amp;')
@@ -209,7 +234,7 @@
       }));
     const extras = (st.extrasList || []).map((ex) => ({
       id: ex.id,
-      category: 'extra',
+      category: CATEGORY_META[ex.category] ? ex.category : guessCategory(ex.name),
       name: ex.name,
       qty: '臨時',
       note: '',
@@ -413,15 +438,25 @@
     enqueueAction({ action: 'update_note', itemId, note });
   }
 
-  function handleAddExtra(name) {
+  function handleAddExtra(name, category) {
     const trimmed = String(name || '').trim();
     if (!trimmed) return;
+    const cat = CATEGORY_META[category] ? category : guessCategory(trimmed);
+    ui.extraCat = null;
     const id = 'ex_' + Date.now();
-    data.state.extrasList = [...(data.state.extrasList || []), { id, name: trimmed, checked: false, createdAt: Date.now() }];
+    data.state.extrasList = [...(data.state.extrasList || []), { id, name: trimmed, category: cat, checked: false, createdAt: Date.now() }];
     saveCache();
-    showToast(`「${trimmed}」を追加しました`);
+    showToast(`「${trimmed}」を ${CATEGORY_META[cat]} に追加`);
     render();
-    enqueueAction({ action: 'add_extra', id, name: trimmed });
+    enqueueAction({ action: 'add_extra', id, name: trimmed, category: cat });
+  }
+
+  function handleSetExtraCategory(id, category) {
+    data.state.extrasList = (data.state.extrasList || []).map((x) => (x.id === id ? { ...x, category } : x));
+    saveCache();
+    closeSheet();
+    render();
+    enqueueAction({ action: 'set_extra_category', id, category });
   }
 
   function handleRemoveExtra(id) {
@@ -449,9 +484,7 @@
   }
 
   function handleMoveCategory(idx, dir) {
-    const order = (data.state.categoryOrder && data.state.categoryOrder.length)
-      ? data.state.categoryOrder.slice()
-      : DEFAULT_CAT_ORDER.slice();
+    const order = normalizeOrder(data.state.categoryOrder).slice();
     const target = idx + dir;
     if (target < 0 || target >= order.length) return;
     [order[idx], order[target]] = [order[target], order[idx]];
@@ -623,6 +656,14 @@
           ${isSkipped ? '↩ 今週の買い物リストに戻す' : '⏭ 今週はこの食材をパス（買わない）'}
         </button>
       ` : `
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:13px;font-weight:800;color:var(--muted);">カテゴリを変更</div>
+          <div class="grid-2">
+            ${Object.keys(CATEGORY_META).filter((c) => c !== 'stock_buy').map((c) => `
+              <button class="choice-btn ${item.category === c ? 'active' : ''}" data-set-cat="${c}" type="button">${CATEGORY_META[c]}</button>
+            `).join('')}
+          </div>
+        </div>
         <button id="shRemoveExtraBtn" class="full-btn danger" type="button">
           🗑 このついで買いを削除
         </button>
@@ -637,6 +678,9 @@
       document.getElementById('shSkipBtn').onclick = () => handleToggleSkip(item.id);
     } else {
       document.getElementById('shRemoveExtraBtn').onclick = () => handleRemoveExtra(item.id);
+      document.querySelectorAll('[data-set-cat]').forEach((b) => {
+        b.onclick = () => handleSetExtraCategory(item.id, b.dataset.setCat);
+      });
     }
   }
 
@@ -673,7 +717,7 @@
     const stocks = getActiveWeekItems().filter((it) => it.isStock);
     const stockBuyCount = stocks.filter((s) => st.stockBuyMap && st.stockBuyMap[s.id]).length;
 
-    const order = (st.categoryOrder && st.categoryOrder.length) ? st.categoryOrder : DEFAULT_CAT_ORDER;
+    const order = normalizeOrder(st.categoryOrder);
     let html = `
       <button id="openStockBtn" class="stock-launcher" type="button">
         <span>🏠 出発前ストック確認</span>
@@ -697,8 +741,8 @@
               <div class="check-circle" aria-hidden="true"></div>
               <div class="item-body">
                 <div class="item-top">
-                  <span class="item-name">${escHtml(it.name)}</span>
-                  <span class="item-qty">${escHtml(it.qty)}</span>
+                  <span class="item-name">${escHtml(it.name)}${it.isExtra ? ' <span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);vertical-align:middle;">ついで</span>' : ''}</span>
+                  ${it.isExtra ? '' : `<span class="item-qty">${escHtml(it.qty)}</span>`}
                 </div>
                 ${it.note ? `<div class="item-note">💡 ${escHtml(it.note)}</div>` : ''}
               </div>
@@ -719,10 +763,19 @@
       `;
     }
 
+    const draft = ui.extraDraft || '';
+    const selCat = ui.extraCat || guessCategory(draft);
     html += `
-      <div class="extra-box">
-        <input id="extraInput" class="extra-input" type="text" placeholder="➕ ついで買いを追加…" />
-        <button id="extraAddBtn" class="btn-primary" type="button">追加</button>
+      <div class="extra-box" style="flex-direction:column;">
+        <div style="display:flex;gap:8px;">
+          <input id="extraInput" class="extra-input" type="text" value="${escHtml(draft)}" placeholder="➕ ついで買いを追加…" />
+          <button id="extraAddBtn" class="btn-primary" type="button">追加</button>
+        </div>
+        <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;">
+          ${Object.keys(CATEGORY_META).filter((c) => c !== 'stock_buy').map((c) => `
+            <button class="choice-btn ${c === selCat ? 'active' : ''}" data-extra-cat="${c}" type="button" style="flex-shrink:0;padding:8px 10px;font-size:13px;white-space:nowrap;">${CATEGORY_META[c]}</button>
+          `).join('')}
+        </div>
       </div>
     `;
 
@@ -767,9 +820,25 @@
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
     const extraInp = document.getElementById('extraInput');
-    document.getElementById('extraAddBtn').onclick = () => handleAddExtra(extraInp.value);
+    document.getElementById('extraAddBtn').onclick = () => {
+      const c = ui.extraCat || guessCategory(extraInp.value);
+      ui.extraDraft = '';
+      handleAddExtra(extraInp.value, c);
+    };
     extraInp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleAddExtra(extraInp.value);
+      if (e.key === 'Enter') {
+        const c = ui.extraCat || guessCategory(extraInp.value);
+        ui.extraDraft = '';
+        handleAddExtra(extraInp.value, c);
+      }
+    });
+    extraInp.addEventListener('input', () => { ui.extraDraft = extraInp.value; });
+    extraInp.addEventListener('change', () => {
+      ui.extraDraft = extraInp.value;
+      if (!ui.extraCat) render();
+    });
+    main.querySelectorAll('[data-extra-cat]').forEach((b) => {
+      b.onclick = () => { ui.extraCat = b.dataset.extraCat; ui.extraDraft = extraInp.value; render(); };
     });
 
     const itemById = {};
@@ -858,7 +927,7 @@
 
   function renderSettingsTab() {
     const st = data.state;
-    const order = (st.categoryOrder && st.categoryOrder.length) ? st.categoryOrder : DEFAULT_CAT_ORDER;
+    const order = normalizeOrder(st.categoryOrder);
     const main = document.getElementById('appMain');
 
     main.innerHTML = `
