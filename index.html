@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="買い物レシピ" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>買い物レシピ</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Key Auth Gate (shown only when access key is not set yet) -->
+  <div id="lockScreen" class="lock-screen" style="display:none;">
+    <div style="font-size:44px;">🔐</div>
+    <h1 style="margin:0;font-size:20px;font-weight:900;">買い物レシピ（家族専用）</h1>
+    <p style="margin:0;font-size:14px;color:var(--muted);line-height:1.6;">
+      初回のみ専用URLから開くか、アクセスキーを入力してください。<br />一度設定するとホーム画面から1タップで開けます。
+    </p>
+    <input id="keyInput" type="password" class="extra-input" placeholder="アクセスキーを入力" autocomplete="off" />
+    <button id="keySubmitBtn" class="btn-primary" style="padding:14px;font-size:16px;">ロックを解除して同期</button>
+    <div id="keyError" style="font-size:13px;font-weight:700;color:var(--danger);min-height:18px;"></div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell" style="display:none;">
+    <!-- Slim 2-Row Header -->
+    <header class="app-header">
+      <div class="header-row1">
+        <button id="weekTriggerBtn" class="week-trigger" type="button">
+          <span id="headerWeekLabel" class="week-title">読み込み中…</span>
+          <span id="headerVerBadge" class="ver-pill">7日</span>
+          <span class="caret">▼</span>
+        </button>
+        <button id="syncPillBtn" class="sync-pill" type="button" title="タップで今すぐ同期">
+          <span class="sync-dot"></span>
+          <span id="syncLabel">同期</span>
+        </button>
+      </div>
+      <div class="header-row2">
+        <div class="remain-wrap">
+          <span class="remain-label">あと</span>
+          <span id="remainCount" class="remain-num">0</span>
+          <span class="remain-label">品</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progressBar" class="progress-fill"></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="appMain" class="app-main"></main>
+
+    <!-- Bottom Sheet -->
+    <div id="sheetOverlay" class="sheet-overlay hidden" role="dialog" aria-modal="true">
+      <div id="sheetPanel" class="sheet-panel"></div>
+    </div>
+
+    <!-- Simple 3-Tab Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="メインナビゲーション">
+      <div class="bottom-nav-inner">
+        <button id="tab-shop" class="nav-btn active" type="button">
+          <span class="nav-icon">🛒</span>
+          <span class="nav-label">買い物</span>
+        </button>
+        <button id="tab-menu" class="nav-btn" type="button">
+          <span class="nav-icon">🍽️</span>
+          <span class="nav-label">献立</span>
+        </button>
+        <button id="tab-settings" class="nav-btn" type="button">
+          <span class="nav-icon">⚙️</span>
+          <span class="nav-label">履歴・設定</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

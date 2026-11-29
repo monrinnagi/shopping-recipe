@@ -1,0 +1,1056 @@
+(function () {
+  'use strict';
+
+  const CFG = window.SHOPPING_CONFIG || {};
+  const STORAGE_KEY_TOKEN = 'shopping_recipe_access_key_v1';
+  const STORAGE_KEY_CACHE = 'shopping_recipe_cache_v1';
+  const STORAGE_KEY_QUEUE = 'shopping_recipe_queue_v1';
+
+  const CATEGORY_META = {
+    veg: '🥬 野菜・きのこ',
+    meat: '🥩 精肉',
+    fish: '🐟 鮮魚',
+    chilled: '🧈 豆腐・納豆・冷蔵',
+    frozen: '❄️ 冷凍',
+    dry: '🥫 缶詰・乾物・麺',
+    stock_buy: '🧂 ストック補充',
+    extra: '🛍️ ついで買い'
+  };
+  const DEFAULT_CAT_ORDER = Object.keys(CATEGORY_META);
+
+  let accessKey = '';
+  let pollTimer = null;
+  let isFlushing = false;
+  let isPolling = false;
+  let toastTimer = null;
+
+  let data = {
+    items: [],
+    menus: [],
+    history: [],
+    state: {
+      activeSeries: 'carb',
+      activeWeek: 2,
+      activeVer: '7d',
+      checkedMap: {},
+      skippedMap: {},
+      stockBuyMap: {},
+      extrasList: [],
+      categoryOrder: DEFAULT_CAT_ORDER.slice(),
+      stateVersion: 0,
+      masterVersion: 0
+    }
+  };
+
+  let ui = {
+    tab: 'shop',
+    doneOpen: false,
+    expandedMenuDay: null,
+    syncState: 'synced' // 'synced' | 'syncing' | 'offline'
+  };
+
+  let pendingQueue = [];
+
+  // ---- Utilities ----
+  function escHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  function setSyncVisual(mode, labelText) {
+    ui.syncState = mode;
+    const pill = document.getElementById('syncPillBtn');
+    const lbl = document.getElementById('syncLabel');
+    if (!pill || !lbl) return;
+    pill.className = 'sync-pill ' + (mode === 'synced' ? '' : mode);
+    lbl.textContent = labelText || (mode === 'syncing' ? '同期中' : mode === 'offline' ? 'オフライン' : '同期');
+  }
+
+  function saveCache() {
+    try {
+      localStorage.setItem(STORAGE_KEY_CACHE, JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function loadCache() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_CACHE);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.items && parsed.state) {
+          data = parsed;
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function saveQueue() {
+    try {
+      localStorage.setItem(STORAGE_KEY_QUEUE, JSON.stringify(pendingQueue));
+    } catch (e) {}
+  }
+
+  function loadQueue() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_QUEUE);
+      if (raw) pendingQueue = JSON.parse(raw) || [];
+    } catch (e) {
+      pendingQueue = [];
+    }
+  }
+
+  // Katakana -> Hiragana & strip parentheses for smart ingredient-to-menu matching
+  function normalizeFoodName(str) {
+    let s = String(str || '').trim();
+    s = s.replace(/[（(][^）)]*[）)]/g, '');
+    s = s.replace(/[\s　・,、:：].*$/, '');
+    s = s.replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    s = s
+      .replace(/冷凍/g, '')
+      .replace(/乾燥/g, '')
+      .replace(/甘塩/g, '')
+      .replace(/生/g, '')
+      .replace(/白菜きむち/g, 'きむち')
+      .replace(/木綿豆腐|絹ごし豆腐/g, '豆腐')
+      .replace(/鶏胸肉|鶏むね肉/g, '鶏むね')
+      .replace(/鶏もも肉|鶏もも/g, '鶏もも')
+      .replace(/鶏ささみ/g, 'ささみ')
+      .replace(/豚こま切れ肉|豚こま/g, '豚こま')
+      .replace(/豚赤身薄切り肉/g, '豚赤身')
+      .replace(/豚もも薄切り肉/g, '豚もも')
+      .replace(/豚ばら薄切り肉/g, '豚ばら')
+      .replace(/牛赤身薄切り肉/g, '牛赤身')
+      .replace(/万能ねぎ/g, '万能ねぎ')
+      .replace(/長ねぎ/g, '長ねぎ')
+      .replace(/えのきたけ|えのきだけ/g, 'えのき')
+      .replace(/かに風味かまぼこ|かにかま/g, 'かにかま')
+      .replace(/芽ひじき/g, 'ひじき')
+      .replace(/さやいんげん/g, 'いんげん')
+      .replace(/かいわれ大根/g, 'かいわれ')
+      .replace(/赤ぱぷりか/g, '赤ぴーまん');
+    return s;
+  }
+
+  function findMenusUsingItem(itemName) {
+    const st = data.state;
+    const normTarget = normalizeFoodName(itemName);
+    if (!normTarget) return [];
+    const maxDay = st.activeVer === '5d' ? 5 : 7;
+    const weekMenus = data.menus.filter(
+      (m) => m.series === st.activeSeries && m.week === st.activeWeek && m.dayNum <= maxDay
+    );
+    const hits = [];
+    weekMenus.forEach((m) => {
+      (m.dishes || []).forEach((d) => {
+        (d.ingredients || []).forEach((ingLine) => {
+          const parts = ingLine.split(/[:：]/);
+          const ingName = parts[0] || '';
+          const ingQty = (parts[1] || '').trim();
+          const normIng = normalizeFoodName(ingName);
+          if (!normIng) return;
+          if (normIng === normTarget || normIng.includes(normTarget) || normTarget.includes(normIng)) {
+            hits.push(`${m.dayLabel} ${d.name}${ingQty ? '（' + ingQty + '）' : ''}`);
+          }
+        });
+      });
+    });
+    return hits;
+  }
+
+  function computeRecommendation() {
+    if (!data.history || !data.history.length) {
+      return { series: 'carb', week: 2, text: '糖質オフ 2週目', prevText: '' };
+    }
+    const last = data.history[0];
+    const nextSeries = last.series === 'lipid' ? 'carb' : 'lipid';
+    // Find the most recent week used in nextSeries and advance 1->2->3->4->1
+    const lastSame = data.history.find((h) => h.series === nextSeries);
+    const nextWeek = lastSame ? ((Number(lastSame.week) % 4) + 1) : 1;
+    const seriesLabel = nextSeries === 'lipid' ? '脂質オフ' : '糖質オフ';
+    const prevDate = (last.completedAt || '').replace(/^\d{4}-/, '').replace('-', '/');
+    return {
+      series: nextSeries,
+      week: nextWeek,
+      text: `${seriesLabel} ${nextWeek}週目`,
+      prevText: `前回 ${prevDate} ${last.label}`
+    };
+  }
+
+  function getActiveWeekItems() {
+    const st = data.state;
+    return data.items
+      .filter((it) => it.series === st.activeSeries && it.week === st.activeWeek && it.ver === st.activeVer)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  function getDisplayShoppingList() {
+    const st = data.state;
+    const weekItems = getActiveWeekItems();
+    const regular = weekItems.filter((it) => !it.isStock);
+    const stockAdded = weekItems
+      .filter((it) => it.isStock && st.stockBuyMap[it.id])
+      .map((it) => ({
+        ...it,
+        category: 'stock_buy',
+        note: it.note || '出発前ストック確認から追加'
+      }));
+    const extras = (st.extrasList || []).map((ex) => ({
+      id: ex.id,
+      category: 'extra',
+      name: ex.name,
+      qty: '臨時',
+      note: '',
+      isExtra: true,
+      extraChecked: !!ex.checked
+    }));
+    return [...regular, ...stockAdded, ...extras];
+  }
+
+  function isItemChecked(it) {
+    if (it.isExtra) return !!it.extraChecked;
+    return !!data.state.checkedMap[it.id];
+  }
+
+  // ---- Network & Sync ----
+  async function apiGet(params) {
+    const qs = new URLSearchParams({ key: accessKey, ...params }).toString();
+    const url = `${CFG.gasApiUrl}?${qs}`;
+    const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'api_error');
+    return json;
+  }
+
+  async function apiPost(payload) {
+    const res = await fetch(CFG.gasApiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: accessKey, ...payload })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'api_error');
+    return json;
+  }
+
+  async function fetchBootstrap(silent) {
+    if (!silent) setSyncVisual('syncing', '読込中');
+    try {
+      const res = await apiGet({ action: 'bootstrap' });
+      data.items = res.items || [];
+      data.menus = res.menus || [];
+      data.history = res.history || [];
+      data.state = res.state || data.state;
+      saveCache();
+      setSyncVisual('synced', '同期');
+      render();
+      return true;
+    } catch (err) {
+      if (String(err.message).includes('forbidden')) {
+        return 'forbidden';
+      }
+      setSyncVisual('offline', 'オフライン');
+      return false;
+    }
+  }
+
+  function enqueueAction(payload) {
+    pendingQueue.push(payload);
+    saveQueue();
+    flushQueue();
+  }
+
+  async function flushQueue() {
+    if (isFlushing || pendingQueue.length === 0) return;
+    isFlushing = true;
+    setSyncVisual('syncing', '同期中');
+    try {
+      while (pendingQueue.length > 0) {
+        const job = pendingQueue[0];
+        const res = await apiPost(job);
+        pendingQueue.shift();
+        saveQueue();
+        // Only apply server state when queue is empty so rapid local taps don't flicker
+        if (pendingQueue.length === 0) {
+          if (res.state) data.state = res.state;
+          if (res.items) data.items = res.items;
+          if (res.history) data.history = res.history;
+          saveCache();
+          render();
+        }
+      }
+      setSyncVisual('synced', '同期');
+    } catch (err) {
+      setSyncVisual('offline', '未送信(' + pendingQueue.length + ')');
+    } finally {
+      isFlushing = false;
+    }
+  }
+
+  async function pollSync() {
+    if (isPolling || isFlushing || document.visibilityState !== 'visible') return;
+    if (pendingQueue.length > 0) {
+      flushQueue();
+      return;
+    }
+    isPolling = true;
+    try {
+      const res = await apiGet({
+        action: 'sync',
+        since: String(data.state.stateVersion || 0),
+        sinceMaster: String(data.state.masterVersion || 0)
+      });
+      if (res.changed && res.state) {
+        // Detect newly checked items by partner for toast feedback
+        const prevChecked = data.state.checkedMap || {};
+        const nextChecked = res.state.checkedMap || {};
+        const newlyCheckedIds = Object.keys(nextChecked).filter((id) => !prevChecked[id]);
+
+        data.state = res.state;
+        if (res.items) data.items = res.items;
+        if (res.menus) data.menus = res.menus;
+        if (res.history) data.history = res.history;
+        saveCache();
+        render();
+
+        if (newlyCheckedIds.length > 0) {
+          const item = data.items.find((x) => x.id === newlyCheckedIds[0]);
+          if (item) {
+            const suffix = newlyCheckedIds.length > 1 ? ` ほか${newlyCheckedIds.length - 1}品` : '';
+            showToast(`👩‍❤️‍👨「${item.name}${suffix}」がカゴに入りました`);
+          }
+        }
+      }
+      setSyncVisual('synced', '同期');
+    } catch (err) {
+      setSyncVisual('offline', 'オフライン');
+    } finally {
+      isPolling = false;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(pollSync, CFG.pollIntervalMs || 3500);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  // ---- User Actions (Optimistic UI + Sync Queue) ----
+  function handleToggleCheck(it) {
+    if (it.isExtra) {
+      const next = !it.extraChecked;
+      data.state.extrasList = (data.state.extrasList || []).map((x) =>
+        x.id === it.id ? { ...x, checked: next } : x
+      );
+      saveCache();
+      render();
+      enqueueAction({ action: 'toggle_extra', id: it.id, checked: next });
+    } else {
+      const next = !data.state.checkedMap[it.id];
+      if (next) data.state.checkedMap[it.id] = Date.now();
+      else delete data.state.checkedMap[it.id];
+      saveCache();
+      render();
+      enqueueAction({ action: 'toggle_check', itemId: it.id, checked: next });
+    }
+  }
+
+  function handleToggleSkip(itemId) {
+    const next = !data.state.skippedMap[itemId];
+    if (next) {
+      data.state.skippedMap[itemId] = true;
+      delete data.state.checkedMap[itemId];
+    } else {
+      delete data.state.skippedMap[itemId];
+    }
+    saveCache();
+    closeSheet();
+    showToast(next ? '今週パスにしました' : 'リストに戻しました');
+    render();
+    enqueueAction({ action: 'toggle_skip', itemId, skipped: next });
+  }
+
+  function handleToggleStockBuy(itemId) {
+    const next = !data.state.stockBuyMap[itemId];
+    if (next) {
+      data.state.stockBuyMap[itemId] = true;
+    } else {
+      delete data.state.stockBuyMap[itemId];
+      delete data.state.checkedMap[itemId];
+    }
+    saveCache();
+    openStockSheet();
+    render();
+    enqueueAction({ action: 'toggle_stock_buy', itemId, buy: next });
+  }
+
+  function handleSaveNote(itemId, note) {
+    data.items = data.items.map((x) => (x.id === itemId ? { ...x, note } : x));
+    saveCache();
+    closeSheet();
+    showToast('マイルールを保存しました');
+    render();
+    enqueueAction({ action: 'update_note', itemId, note });
+  }
+
+  function handleAddExtra(name) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return;
+    const id = 'ex_' + Date.now();
+    data.state.extrasList = [...(data.state.extrasList || []), { id, name: trimmed, checked: false, createdAt: Date.now() }];
+    saveCache();
+    showToast(`「${trimmed}」を追加しました`);
+    render();
+    enqueueAction({ action: 'add_extra', id, name: trimmed });
+  }
+
+  function handleRemoveExtra(id) {
+    data.state.extrasList = (data.state.extrasList || []).filter((x) => x.id !== id);
+    saveCache();
+    closeSheet();
+    render();
+    enqueueAction({ action: 'remove_extra', id });
+  }
+
+  function handleSelectWeek(series, week, ver) {
+    if (series) data.state.activeSeries = series;
+    if (week) data.state.activeWeek = Number(week);
+    if (ver) data.state.activeVer = ver;
+    ui.expandedMenuDay = null;
+    saveCache();
+    closeSheet();
+    render();
+    enqueueAction({
+      action: 'select_week',
+      series: data.state.activeSeries,
+      week: data.state.activeWeek,
+      ver: data.state.activeVer
+    });
+  }
+
+  function handleMoveCategory(idx, dir) {
+    const order = (data.state.categoryOrder && data.state.categoryOrder.length)
+      ? data.state.categoryOrder.slice()
+      : DEFAULT_CAT_ORDER.slice();
+    const target = idx + dir;
+    if (target < 0 || target >= order.length) return;
+    [order[idx], order[target]] = [order[target], order[idx]];
+    data.state.categoryOrder = order;
+    saveCache();
+    render();
+    enqueueAction({ action: 'set_category_order', order });
+  }
+
+  function handleCompleteShopping() {
+    const st = data.state;
+    const label = (st.activeSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + st.activeWeek + '週目';
+    const today = new Date();
+    const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+    data.history = [{ completedAt: ymd, series: st.activeSeries, week: st.activeWeek, ver: st.activeVer, label }, ...(data.history || [])];
+    data.state.checkedMap = {};
+    data.state.skippedMap = {};
+    data.state.stockBuyMap = {};
+    data.state.extrasList = [];
+    saveCache();
+    closeSheet();
+    showToast('買い物完了！履歴に保存＆リセットしました');
+    render();
+    enqueueAction({
+      action: 'complete_shopping',
+      series: st.activeSeries,
+      week: st.activeWeek,
+      ver: st.activeVer,
+      label
+    });
+  }
+
+  // ---- Bottom Sheets ----
+  function openSheet(html) {
+    const panel = document.getElementById('sheetPanel');
+    const overlay = document.getElementById('sheetOverlay');
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+
+  function closeSheet() {
+    document.getElementById('sheetOverlay').classList.add('hidden');
+  }
+
+  function openWeekSheet() {
+    const st = data.state;
+    const rec = computeRecommendation();
+    openSheet(`
+      <div class="sheet-head">
+        <h2 style="margin:0;font-size:18px;font-weight:900;">週・日数をえらぶ</h2>
+        <button class="sheet-close" id="shCloseBtn" type="button">✕</button>
+      </div>
+
+      <div class="sheet-block" style="flex-direction:row;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:12px;font-weight:800;color:var(--primary);">✨ 次回のおすすめローテ</div>
+          <div style="font-size:16px;font-weight:900;margin-top:2px;">${escHtml(rec.text)}</div>
+          ${rec.prevText ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">${escHtml(rec.prevText)}</div>` : ''}
+        </div>
+        <button id="shJumpRecBtn" class="btn-primary" type="button">これにする</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:13px;font-weight:800;color:var(--muted);">日数バージョン</div>
+        <div class="grid-2">
+          <button class="choice-btn ${st.activeVer === '7d' ? 'active' : ''}" data-ver="7d" type="button">7日Ver（標準）</button>
+          <button class="choice-btn ${st.activeVer === '5d' ? 'active' : ''}" data-ver="5d" type="button">5日Ver（平日）</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:13px;font-weight:800;color:var(--muted);">🥗 脂質オフ</div>
+        <div class="grid-4">
+          ${[1, 2, 3, 4].map((w) => `
+            <button class="choice-btn ${st.activeSeries === 'lipid' && st.activeWeek === w ? 'active' : ''}" data-sw="lipid:${w}" type="button">${w}週目</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:13px;font-weight:800;color:var(--muted);">🥩 糖質オフ</div>
+        <div class="grid-4">
+          ${[1, 2, 3, 4].map((w) => `
+            <button class="choice-btn ${st.activeSeries === 'carb' && st.activeWeek === w ? 'active' : ''}" data-sw="carb:${w}" type="button">${w}週目</button>
+          `).join('')}
+        </div>
+      </div>
+    `);
+
+    document.getElementById('shCloseBtn').onclick = closeSheet;
+    document.getElementById('shJumpRecBtn').onclick = () => handleSelectWeek(rec.series, rec.week, st.activeVer);
+    document.querySelectorAll('[data-ver]').forEach((btn) => {
+      btn.onclick = () => handleSelectWeek(st.activeSeries, st.activeWeek, btn.dataset.ver);
+    });
+    document.querySelectorAll('[data-sw]').forEach((btn) => {
+      btn.onclick = () => {
+        const [s, w] = btn.dataset.sw.split(':');
+        handleSelectWeek(s, Number(w), st.activeVer);
+      };
+    });
+  }
+
+  function openStockSheet() {
+    const stocks = getActiveWeekItems().filter((it) => it.isStock);
+    const buyMap = data.state.stockBuyMap || {};
+    openSheet(`
+      <div class="sheet-head">
+        <h2 style="margin:0;font-size:18px;font-weight:900;">🏠 出発前のストック確認</h2>
+        <button class="sheet-close" id="shCloseBtn" type="button">完了</button>
+      </div>
+      <p style="margin:0;font-size:14px;color:var(--muted);line-height:1.5;">
+        切れている物だけ<strong>「買う」</strong>を押すと、下のスーパー買い物リストに合流します。
+      </p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        ${stocks.map((st) => {
+          const buying = !!buyMap[st.id];
+          return `
+            <button data-stock-id="${escHtml(st.id)}" type="button" style="width:100%;padding:14px;border-radius:16px;border:2px solid ${buying ? 'var(--primary)' : 'var(--border)'};background:${buying ? 'var(--primary-soft)' : 'var(--bg)'};display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
+              <div>
+                <div style="font-size:17px;font-weight:800;">${escHtml(st.name)}</div>
+                ${st.qty && st.qty !== '確認' ? `<div style="font-size:13px;color:var(--muted);margin-top:2px;">目安：${escHtml(st.qty)}</div>` : ''}
+              </div>
+              <span style="flex-shrink:0;padding:8px 14px;border-radius:12px;font-size:14px;font-weight:900;background:${buying ? 'var(--primary)' : 'var(--card)'};color:${buying ? 'var(--primary-fg)' : 'var(--fg)'};border:1px solid ${buying ? 'var(--primary)' : 'var(--border)'};">
+                ${buying ? '✓ 買う' : '家にある'}
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `);
+    document.getElementById('shCloseBtn').onclick = closeSheet;
+    document.querySelectorAll('[data-stock-id]').forEach((btn) => {
+      btn.onclick = () => handleToggleStockBuy(btn.dataset.stockId);
+    });
+  }
+
+  function openItemSheet(item) {
+    const isSkipped = !!data.state.skippedMap[item.id];
+    const uses = item.isExtra ? [] : findMenusUsingItem(item.name);
+    openSheet(`
+      <div class="sheet-head">
+        <div>
+          <h2 style="margin:0;font-size:21px;font-weight:900;">${escHtml(item.name)}</h2>
+          <div style="font-size:16px;font-weight:800;color:var(--primary);margin-top:3px;">${escHtml(item.qty)}</div>
+        </div>
+        <button class="sheet-close" id="shCloseBtn" type="button">✕</button>
+      </div>
+
+      ${!item.isExtra ? `
+        <div class="sheet-block">
+          <div style="font-size:13px;font-weight:800;color:var(--muted);">🍽️ この食材を使う料理</div>
+          ${uses.length ? `
+            <ul style="margin:0;padding-left:18px;font-size:15px;font-weight:700;line-height:1.6;">
+              ${uses.map((u) => `<li>${escHtml(u)}</li>`).join('')}
+            </ul>
+          ` : `<div style="font-size:14px;color:var(--muted);">献立タブまたはスプレッドシートで確認できます</div>`}
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <label style="font-size:13px;font-weight:800;color:var(--muted);">💡 マイルール・代替メモ（シートへ保存）</label>
+          <div style="display:flex;gap:8px;">
+            <input id="shNoteInput" type="text" class="extra-input" value="${escHtml(item.note)}" placeholder="例：豚ロース可／水煮缶2缶でもOK" />
+            <button id="shNoteSaveBtn" class="btn-primary" type="button">保存</button>
+          </div>
+        </div>
+
+        <button id="shSkipBtn" class="full-btn" type="button">
+          ${isSkipped ? '↩ 今週の買い物リストに戻す' : '⏭ 今週はこの食材をパス（買わない）'}
+        </button>
+      ` : `
+        <button id="shRemoveExtraBtn" class="full-btn danger" type="button">
+          🗑 このついで買いを削除
+        </button>
+      `}
+    `);
+
+    document.getElementById('shCloseBtn').onclick = closeSheet;
+    if (!item.isExtra) {
+      document.getElementById('shNoteSaveBtn').onclick = () => {
+        handleSaveNote(item.id, document.getElementById('shNoteInput').value.trim());
+      };
+      document.getElementById('shSkipBtn').onclick = () => handleToggleSkip(item.id);
+    } else {
+      document.getElementById('shRemoveExtraBtn').onclick = () => handleRemoveExtra(item.id);
+    }
+  }
+
+  function openCompleteConfirmSheet() {
+    const st = data.state;
+    const label = (st.activeSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + st.activeWeek + '週目（' + (st.activeVer === '7d' ? '7日' : '5日') + '）';
+    openSheet(`
+      <div class="sheet-head">
+        <h2 style="margin:0;font-size:19px;font-weight:900;">🏁 買い物を完了しますか？</h2>
+        <button class="sheet-close" id="shCloseBtn" type="button">✕</button>
+      </div>
+      <div class="sheet-block" style="font-size:14px;line-height:1.6;">
+        <div><strong>「${escHtml(label)}」</strong> を履歴に記録します。</div>
+        <div style="color:var(--muted);">・チェックと今週パスをすべてリセット</div>
+        <div style="color:var(--muted);">・今週のついで買いを自動消去</div>
+      </div>
+      <button id="shConfirmCompleteBtn" class="full-btn primary" type="button">完了してリセットする</button>
+      <button id="shCancelCompleteBtn" class="full-btn" type="button">まだ買い物を続ける</button>
+    `);
+    document.getElementById('shCloseBtn').onclick = closeSheet;
+    document.getElementById('shCancelCompleteBtn').onclick = closeSheet;
+    document.getElementById('shConfirmCompleteBtn').onclick = handleCompleteShopping;
+  }
+
+  // ---- Rendering ----
+  function renderShopTab() {
+    const st = data.state;
+    const all = getDisplayShoppingList();
+    const skippedMap = st.skippedMap || {};
+    const pending = all.filter((it) => !isItemChecked(it) && !skippedMap[it.id]);
+    const done = all.filter((it) => isItemChecked(it) && !skippedMap[it.id]);
+    const skipped = all.filter((it) => !!skippedMap[it.id]);
+
+    const stocks = getActiveWeekItems().filter((it) => it.isStock);
+    const stockBuyCount = stocks.filter((s) => st.stockBuyMap && st.stockBuyMap[s.id]).length;
+
+    const order = (st.categoryOrder && st.categoryOrder.length) ? st.categoryOrder : DEFAULT_CAT_ORDER;
+    let html = `
+      <button id="openStockBtn" class="stock-launcher" type="button">
+        <span>🏠 出発前ストック確認</span>
+        <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 買う ›' : '確認する ›'}</span>
+      </button>
+    `;
+
+    let any = false;
+    order.forEach((catId) => {
+      const list = pending.filter((it) => it.category === catId);
+      if (!list.length) return;
+      any = true;
+      html += `
+        <section class="cat-section">
+          <div class="cat-header">
+            <span class="cat-title">${CATEGORY_META[catId] || catId}</span>
+            <span class="cat-count">${list.length}品</span>
+          </div>
+          ${list.map((it) => `
+            <div class="item-card" data-check-id="${escHtml(it.id)}">
+              <div class="check-circle" aria-hidden="true"></div>
+              <div class="item-body">
+                <div class="item-top">
+                  <span class="item-name">${escHtml(it.name)}</span>
+                  <span class="item-qty">${escHtml(it.qty)}</span>
+                </div>
+                ${it.note ? `<div class="item-note">💡 ${escHtml(it.note)}</div>` : ''}
+              </div>
+              <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
+            </div>
+          `).join('')}
+        </section>
+      `;
+    });
+
+    if (!any) {
+      html += `
+        <div class="empty-done-card">
+          <div style="font-size:38px;">🎉</div>
+          <div style="font-size:19px;font-weight:900;margin-top:6px;">すべてカゴに入りました！</div>
+          <div style="font-size:14px;color:var(--muted);margin-top:4px;">下のボタンで履歴に記録＆リセットできます</div>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="extra-box">
+        <input id="extraInput" class="extra-input" type="text" placeholder="➕ ついで買いを追加…" />
+        <button id="extraAddBtn" class="btn-primary" type="button">追加</button>
+      </div>
+    `;
+
+    if (done.length || skipped.length) {
+      html += `
+        <div class="done-box">
+          <button id="doneToggleBtn" class="done-toggle" type="button">
+            <span>✅ カゴに入れた済み（${done.length}）${skipped.length ? '・パス（' + skipped.length + '）' : ''}</span>
+            <span>${ui.doneOpen ? '▲' : '▼'}</span>
+          </button>
+          ${ui.doneOpen ? `
+            <div class="done-list">
+              ${done.map((it) => `
+                <button class="done-row" data-uncheck-id="${escHtml(it.id)}" type="button">
+                  <span class="strike">✓ ${escHtml(it.name)}（${escHtml(it.qty)}）</span>
+                  <span class="undo">戻す</span>
+                </button>
+              `).join('')}
+              ${skipped.map((it) => `
+                <button class="done-row" data-unskip-id="${escHtml(it.id)}" type="button">
+                  <span>⏭ パス：${escHtml(it.name)}</span>
+                  <span class="undo">戻す</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    html += `
+      <button id="completeBtn" class="complete-btn" type="button">
+        🏁 買い物完了＆次回リセット
+      </button>
+    `;
+
+    const main = document.getElementById('appMain');
+    main.innerHTML = html;
+
+    // Bind events
+    document.getElementById('openStockBtn').onclick = openStockSheet;
+    document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
+
+    const extraInp = document.getElementById('extraInput');
+    document.getElementById('extraAddBtn').onclick = () => handleAddExtra(extraInp.value);
+    extraInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleAddExtra(extraInp.value);
+    });
+
+    const itemById = {};
+    all.forEach((it) => { itemById[it.id] = it; });
+
+    main.querySelectorAll('[data-check-id]').forEach((card) => {
+      card.onclick = () => {
+        const it = itemById[card.dataset.checkId];
+        if (it) handleToggleCheck(it);
+      };
+    });
+
+    main.querySelectorAll('[data-more-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const it = itemById[btn.dataset.moreId];
+        if (it) openItemSheet(it);
+      };
+    });
+
+    const doneToggle = document.getElementById('doneToggleBtn');
+    if (doneToggle) {
+      doneToggle.onclick = () => {
+        ui.doneOpen = !ui.doneOpen;
+        render();
+      };
+    }
+
+    main.querySelectorAll('[data-uncheck-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const it = itemById[btn.dataset.uncheckId];
+        if (it) handleToggleCheck(it);
+      };
+    });
+
+    main.querySelectorAll('[data-unskip-id]').forEach((btn) => {
+      btn.onclick = () => handleToggleSkip(btn.dataset.unskipId);
+    });
+  }
+
+  function renderMenuTab() {
+    const st = data.state;
+    const weekMenus = data.menus
+      .filter((m) => m.series === st.activeSeries && m.week === st.activeWeek)
+      .sort((a, b) => a.dayNum - b.dayNum);
+
+    const main = document.getElementById('appMain');
+    if (!weekMenus.length) {
+      main.innerHTML = `<div class="empty-done-card">献立データを読み込み中です…</div>`;
+      return;
+    }
+
+    main.innerHTML = weekMenus.map((m) => {
+      const is5dOff = st.activeVer === '5d' && m.dayNum > 5;
+      const expanded = ui.expandedMenuDay === m.dayNum;
+      return `
+        <article class="menu-card ${is5dOff ? 'dimmed' : ''}" data-menu-day="${m.dayNum}">
+          <div class="menu-card-top">
+            <span class="day-badge">${escHtml(m.dayLabel)}${is5dOff ? '（5日Ver除外）' : ''}</span>
+            <span class="nutr-badge">${escHtml(m.nutrition)}</span>
+          </div>
+          <div class="menu-main">${escHtml(m.mainDish)}</div>
+          ${m.subDishes ? `<div class="menu-sub">${escHtml(m.subDishes)}</div>` : ''}
+          ${expanded ? `
+            <div class="menu-ings">
+              ${(m.dishes || []).map((d) => `
+                <div>
+                  <div style="font-weight:800;margin-bottom:2px;">・${escHtml(d.name)}</div>
+                  <div style="color:var(--muted);padding-left:14px;line-height:1.5;">${escHtml((d.ingredients || []).join(' ／ '))}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div style="font-size:12px;color:var(--primary);font-weight:700;">タップで使う材料を見る ▾</div>`}
+        </article>
+      `;
+    }).join('');
+
+    main.querySelectorAll('[data-menu-day]').forEach((card) => {
+      card.onclick = () => {
+        const d = Number(card.dataset.menuDay);
+        ui.expandedMenuDay = ui.expandedMenuDay === d ? null : d;
+        render();
+      };
+    });
+  }
+
+  function renderSettingsTab() {
+    const st = data.state;
+    const order = (st.categoryOrder && st.categoryOrder.length) ? st.categoryOrder : DEFAULT_CAT_ORDER;
+    const main = document.getElementById('appMain');
+
+    main.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="section-heading">🔗 共有・スプレッドシート管理</div>
+        <button id="copyShareUrlBtn" class="action-card-btn" type="button">
+          <span>👩‍❤️‍👨 家族共有用URLをコピー（キー付き）</span>
+          <span style="color:var(--primary);">コピー</span>
+        </button>
+        <a href="${escHtml(CFG.spreadsheetUrl)}" target="_blank" rel="noopener noreferrer" class="action-card-btn">
+          <span>📊 スプレッドシート（食材・献立DB）を開く</span>
+          <span style="color:var(--primary);">開く ↗</span>
+        </a>
+        <button id="reloadMasterBtn" class="action-card-btn" type="button">
+          <span>🔄 シートの変更を今すぐ再読込</span>
+          <span style="color:var(--primary);">更新</span>
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="section-heading">⚙️ スーパー売り場順（入口→レジ順）</div>
+        ${order.map((catId, idx) => `
+          <div class="order-row">
+            <span style="font-size:15px;font-weight:800;">${idx + 1}. ${CATEGORY_META[catId] || catId}</span>
+            <div class="order-btns">
+              <button class="icon-btn" data-move="${idx}:-1" ${idx === 0 ? 'disabled' : ''} type="button">↑</button>
+              <button class="icon-btn" data-move="${idx}:1" ${idx === order.length - 1 ? 'disabled' : ''} type="button">↓</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="section-heading">📅 買い物履歴（ローテーション）</div>
+        ${(data.history || []).slice(0, 16).map((h) => `
+          <div class="history-row">
+            <div>
+              <div style="font-size:15px;font-weight:800;">${escHtml(h.label)}</div>
+              <div style="font-size:13px;color:var(--muted);">${escHtml(h.completedAt)}</div>
+            </div>
+            <span class="ver-pill" style="background:var(--bg);color:var(--fg);border:1px solid var(--border);">${h.ver === '5d' ? '5日' : '7日'}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    document.getElementById('copyShareUrlBtn').onclick = async () => {
+      const shareUrl = `${location.origin}${location.pathname}?key=${encodeURIComponent(accessKey)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('共有URLをコピーしました！LINE等で送れます');
+      } catch (e) {
+        prompt('このURLをコピーして共有してください', shareUrl);
+      }
+    };
+
+    document.getElementById('reloadMasterBtn').onclick = async () => {
+      const ok = await fetchBootstrap(false);
+      showToast(ok === true ? '最新データを読み込みました！' : '通信エラー：電波を確認してください');
+    };
+
+    main.querySelectorAll('[data-move]').forEach((btn) => {
+      btn.onclick = () => {
+        const [idx, dir] = btn.dataset.move.split(':').map(Number);
+        handleMoveCategory(idx, dir);
+      };
+    });
+  }
+
+  function render() {
+    const st = data.state;
+    const prefix = st.activeSeries === 'lipid' ? '🥗 脂質オフ' : '🥩 糖質オフ';
+    document.getElementById('headerWeekLabel').textContent = `${prefix} ${st.activeWeek}週目`;
+    document.getElementById('headerVerBadge').textContent = st.activeVer === '5d' ? '5日' : '7日';
+
+    const all = getDisplayShoppingList().filter((it) => !(st.skippedMap && st.skippedMap[it.id]));
+    const doneCount = all.filter(isItemChecked).length;
+    const remain = all.length - doneCount;
+    const pct = all.length ? Math.round((doneCount / all.length) * 100) : 100;
+
+    document.getElementById('remainCount').textContent = String(remain);
+    document.getElementById('progressBar').style.width = `${pct}%`;
+
+    ['shop', 'menu', 'settings'].forEach((t) => {
+      const el = document.getElementById('tab-' + t);
+      if (el) el.className = 'nav-btn' + (ui.tab === t ? ' active' : '');
+    });
+
+    if (ui.tab === 'shop') renderShopTab();
+    else if (ui.tab === 'menu') renderMenuTab();
+    else renderSettingsTab();
+  }
+
+  // ---- Boot & Auth ----
+  function showLock(errMsg) {
+    document.getElementById('appShell').style.display = 'none';
+    document.getElementById('lockScreen').style.display = 'flex';
+    document.getElementById('keyError').textContent = errMsg || '';
+  }
+
+  function showApp() {
+    document.getElementById('lockScreen').style.display = 'none';
+    document.getElementById('appShell').style.display = 'flex';
+  }
+
+  async function initWithKey(key) {
+    accessKey = String(key || '').trim();
+    if (!accessKey) {
+      showLock('');
+      return;
+    }
+    localStorage.setItem(STORAGE_KEY_TOKEN, accessKey);
+    showApp();
+    const hadCache = loadCache();
+    loadQueue();
+    if (hadCache) {
+      render();
+    }
+    const res = await fetchBootstrap(hadCache);
+    if (res === 'forbidden') {
+      localStorage.removeItem(STORAGE_KEY_TOKEN);
+      showLock('アクセスキーが正しくありません');
+      return;
+    }
+    if (pendingQueue.length > 0) flushQueue();
+    startPolling();
+  }
+
+  function boot() {
+    // Wire static controls
+    document.getElementById('weekTriggerBtn').onclick = openWeekSheet;
+    document.getElementById('syncPillBtn').onclick = () => {
+      if (pendingQueue.length > 0) flushQueue();
+      else pollSync();
+      showToast('最新状態を確認しました');
+    };
+    document.getElementById('sheetOverlay').onclick = (e) => {
+      if (e.target.id === 'sheetOverlay') closeSheet();
+    };
+    ['shop', 'menu', 'settings'].forEach((t) => {
+      document.getElementById('tab-' + t).onclick = () => {
+        ui.tab = t;
+        closeSheet();
+        render();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      };
+    });
+
+    document.getElementById('keySubmitBtn').onclick = () => {
+      initWithKey(document.getElementById('keyInput').value);
+    };
+    document.getElementById('keyInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') initWithKey(e.target.value);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && accessKey) {
+        pollSync();
+      }
+    });
+    window.addEventListener('online', () => {
+      if (accessKey) {
+        flushQueue();
+        pollSync();
+      }
+    });
+
+    // Register Service Worker
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    // Check ?key= in URL first, then localStorage
+    const params = new URLSearchParams(location.search);
+    const urlKey = params.get('key');
+    if (urlKey) {
+      localStorage.setItem(STORAGE_KEY_TOKEN, urlKey);
+      // Clean URL so key isn't exposed in address bar screenshots
+      try {
+        history.replaceState(null, '', location.pathname);
+      } catch (e) {}
+      initWithKey(urlKey);
+      return;
+    }
+
+    const savedKey = localStorage.getItem(STORAGE_KEY_TOKEN);
+    if (savedKey) {
+      initWithKey(savedKey);
+    } else {
+      showLock('');
+    }
+  }
+
+  boot();
+})();
