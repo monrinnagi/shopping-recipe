@@ -46,6 +46,8 @@
     tab: 'shop',
     doneOpen: false,
     expandedMenuDay: null,
+    expandedItemId: null,
+    photoZoomed: false,
     extraCat: null,
     extraDraft: '',
     syncState: 'synced' // 'synced' | 'syncing' | 'offline'
@@ -169,7 +171,11 @@
     return s;
   }
 
-  function findMenusUsingItem(itemName) {
+  function findMenusUsingItemDetailed(item) {
+    if (item && Array.isArray(item.used_in_dishes) && item.used_in_dishes.length > 0) {
+      return item.used_in_dishes;
+    }
+    const itemName = typeof item === 'string' ? item : (item && item.name);
     const st = data.state;
     const normTarget = normalizeFoodName(itemName);
     if (!normTarget) return [];
@@ -180,19 +186,35 @@
     const hits = [];
     weekMenus.forEach((m) => {
       (m.dishes || []).forEach((d) => {
-        (d.ingredients || []).forEach((ingLine) => {
+        const ings = d.ingredients || [];
+        for (let i = 0; i < ings.length; i++) {
+          const ingLine = String(ings[i] || '');
           const parts = ingLine.split(/[:：]/);
           const ingName = parts[0] || '';
-          const ingQty = (parts[1] || '').trim();
           const normIng = normalizeFoodName(ingName);
-          if (!normIng) return;
+          if (!normIng) continue;
           if (normIng === normTarget || normIng.includes(normTarget) || normTarget.includes(normIng)) {
-            hits.push(`${m.dayLabel} ${d.name}${ingQty ? '（' + ingQty + '）' : ''}`);
+            hits.push({
+              day_num: m.dayNum,
+              day_label: m.dayLabel,
+              dish_name: d.name || m.mainDish,
+              ingredient_detail: ingLine.trim(),
+              image_file_id: m.image_file_id || '',
+              image_url: m.image_url || (m.image_file_id ? `https://drive.google.com/thumbnail?id=${m.image_file_id}&sz=w1200` : '')
+            });
+            break;
           }
-        });
+        }
       });
     });
     return hits;
+  }
+
+  function findMenusUsingItem(itemName) {
+    return findMenusUsingItemDetailed(itemName).map((u) => {
+      const detail = u.ingredient_detail ? `（${u.ingredient_detail}）` : '';
+      return `${u.day_label} ${u.dish_name}${detail}`;
+    });
   }
 
   function computeRecommendation() {
@@ -530,6 +552,67 @@
     document.getElementById('sheetOverlay').classList.add('hidden');
   }
 
+  // ---- Recipe Photo Lightbox Modal ----
+  function openPhotoModal(fileId, title) {
+    if (!fileId) return;
+    const modal = document.getElementById('photoModal');
+    const titleEl = document.getElementById('photoModalTitle');
+    const stage = document.getElementById('photoModalStage');
+    const img = document.getElementById('photoModalImg');
+    const spinner = document.getElementById('photoSpinner');
+    const fallback = document.getElementById('photoFallback');
+    const driveLink = document.getElementById('photoDriveLink');
+    const zoomBtn = document.getElementById('photoZoomBtn');
+
+    ui.photoZoomed = false;
+    stage.classList.remove('zoomed');
+    zoomBtn.textContent = '🔍 1x';
+    titleEl.textContent = title || 'レシピ画像';
+    driveLink.href = `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
+
+    spinner.classList.remove('hidden');
+    img.classList.add('hidden');
+    fallback.classList.add('hidden');
+    modal.classList.remove('hidden');
+
+    let step = 0;
+    const urls = [
+      `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200`,
+      `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}`
+    ];
+
+    img.onload = () => {
+      spinner.classList.add('hidden');
+      fallback.classList.add('hidden');
+      img.classList.remove('hidden');
+    };
+    img.onerror = () => {
+      step++;
+      if (step < urls.length) {
+        img.src = urls[step];
+      } else {
+        spinner.classList.add('hidden');
+        img.classList.add('hidden');
+        fallback.classList.remove('hidden');
+      }
+    };
+    img.src = urls[0];
+  }
+
+  function closePhotoModal() {
+    const modal = document.getElementById('photoModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function togglePhotoZoom() {
+    const stage = document.getElementById('photoModalStage');
+    const zoomBtn = document.getElementById('photoZoomBtn');
+    if (!stage || !zoomBtn) return;
+    ui.photoZoomed = !ui.photoZoomed;
+    stage.classList.toggle('zoomed', ui.photoZoomed);
+    zoomBtn.textContent = ui.photoZoomed ? '🔍 1.8x' : '🔍 1x';
+  }
+
   function openWeekSheet() {
     const st = data.state;
     const rec = computeRecommendation();
@@ -736,19 +819,57 @@
             <span class="cat-title">${CATEGORY_META[catId] || catId}</span>
             <span class="cat-count">${list.length}品</span>
           </div>
-          ${list.map((it) => `
-            <div class="item-card" data-check-id="${escHtml(it.id)}">
-              <div class="check-circle" aria-hidden="true"></div>
-              <div class="item-body">
-                <div class="item-top">
-                  <span class="item-name">${escHtml(it.name)}${it.isExtra ? ' <span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);vertical-align:middle;">ついで</span>' : ''}</span>
-                  ${it.isExtra ? '' : `<span class="item-qty">${escHtml(it.qty)}</span>`}
+          ${list.map((it) => {
+            const isOpen = !it.isExtra && ui.expandedItemId === it.id;
+            const uses = isOpen ? findMenusUsingItemDetailed(it) : [];
+            if (it.isExtra) {
+              return `
+                <div class="item-card" data-check-id="${escHtml(it.id)}">
+                  <div class="check-circle" aria-hidden="true"></div>
+                  <div class="item-body">
+                    <div class="item-top">
+                      <span class="item-name">${escHtml(it.name)} <span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);vertical-align:middle;">ついで</span></span>
+                    </div>
+                  </div>
+                  <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
                 </div>
-                ${it.note ? `<div class="item-note">💡 ${escHtml(it.note)}</div>` : ''}
+              `;
+            }
+            return `
+              <div class="item-wrap">
+                <div class="item-card">
+                  <button class="check-hit" data-check-id="${escHtml(it.id)}" type="button" aria-label="${escHtml(it.name)}をカゴに入れる">
+                    <span class="check-circle" aria-hidden="true"></span>
+                  </button>
+                  <div class="item-body" data-expand-id="${escHtml(it.id)}">
+                    <div class="item-top">
+                      <span class="item-name">${escHtml(it.name)}</span>
+                      <span class="item-qty">${escHtml(it.qty)}</span>
+                    </div>
+                    ${it.note ? `<div class="item-note">💡 ${escHtml(it.note)}</div>` : ''}
+                  </div>
+                  <button class="expand-btn ${isOpen ? 'open' : ''}" data-expand-id="${escHtml(it.id)}" type="button" aria-expanded="${isOpen ? 'true' : 'false'}">用途・代替 ${isOpen ? '▴' : '▾'}</button>
+                  <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
+                </div>
+                ${isOpen ? `
+                  <div class="item-accordion">
+                    ${it.substitute ? `<div class="sub-badge">🔄 代替案：${escHtml(it.substitute)}</div>` : ''}
+                    <div class="usage-heading">🍳 何に使うか（使う料理一覧）</div>
+                    ${uses.length ? `
+                      <div class="usage-list">
+                        ${uses.map((u) => `
+                          <div class="usage-row">
+                            <span class="usage-text">${escHtml(u.day_label)}｜${escHtml(u.dish_name)}${u.ingredient_detail ? `（${escHtml(u.ingredient_detail)}）` : ''}</span>
+                            ${u.image_file_id ? `<button class="photo-btn" data-photo-id="${escHtml(u.image_file_id)}" data-photo-title="${escHtml(u.day_label + ' ' + u.dish_name)}" type="button">📸 画像</button>` : ''}
+                          </div>
+                        `).join('')}
+                      </div>
+                    ` : `<div class="usage-empty">個別レシピ紐づけなし（常備・汎用）</div>`}
+                  </div>
+                ` : ''}
               </div>
-              <button class="more-btn" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </section>
       `;
     });
@@ -845,9 +966,26 @@
     all.forEach((it) => { itemById[it.id] = it; });
 
     main.querySelectorAll('[data-check-id]').forEach((card) => {
-      card.onclick = () => {
+      card.onclick = (e) => {
+        e.stopPropagation();
         const it = itemById[card.dataset.checkId];
         if (it) handleToggleCheck(it);
+      };
+    });
+
+    main.querySelectorAll('[data-expand-id]').forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const id = el.dataset.expandId;
+        ui.expandedItemId = ui.expandedItemId === id ? null : id;
+        render();
+      };
+    });
+
+    main.querySelectorAll('[data-photo-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        openPhotoModal(btn.dataset.photoId, btn.dataset.photoTitle);
       };
     });
 
@@ -902,6 +1040,12 @@
           </div>
           <div class="menu-main">${escHtml(m.mainDish)}</div>
           ${m.subDishes ? `<div class="menu-sub">${escHtml(m.subDishes)}</div>` : ''}
+          <div class="menu-card-actions">
+            ${expanded ? `<span style="font-size:12px;color:var(--primary);font-weight:700;">材料を閉じる ▴</span>` : `<span style="font-size:12px;color:var(--primary);font-weight:700;">タップで使う材料を見る ▾</span>`}
+            ${m.image_file_id
+              ? `<button class="photo-btn" data-photo-id="${escHtml(m.image_file_id)}" data-photo-title="${escHtml(m.dayLabel + '・' + m.mainDish)}" type="button">📸 レシピ画像</button>`
+              : `<span class="photo-btn disabled" aria-disabled="true">画像未登録</span>`}
+          </div>
           ${expanded ? `
             <div class="menu-ings">
               ${(m.dishes || []).map((d) => `
@@ -911,10 +1055,17 @@
                 </div>
               `).join('')}
             </div>
-          ` : `<div style="font-size:12px;color:var(--primary);font-weight:700;">タップで使う材料を見る ▾</div>`}
+          ` : ''}
         </article>
       `;
     }).join('');
+
+    main.querySelectorAll('[data-photo-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        openPhotoModal(btn.dataset.photoId, btn.dataset.photoTitle);
+      };
+    });
 
     main.querySelectorAll('[data-menu-day]').forEach((card) => {
       card.onclick = () => {
@@ -1066,6 +1217,11 @@
     };
     document.getElementById('sheetOverlay').onclick = (e) => {
       if (e.target.id === 'sheetOverlay') closeSheet();
+    };
+    document.getElementById('photoCloseBtn').onclick = closePhotoModal;
+    document.getElementById('photoZoomBtn').onclick = togglePhotoZoom;
+    document.getElementById('photoModalStage').onclick = (e) => {
+      if (e.target.id === 'photoModalStage') closePhotoModal();
     };
     ['shop', 'menu', 'settings'].forEach((t) => {
       document.getElementById('tab-' + t).onclick = () => {
