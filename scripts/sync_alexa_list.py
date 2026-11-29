@@ -14,9 +14,11 @@ import os
 import sys
 import urllib.request
 from http import HTTPMethod
+from pathlib import Path
 
 from aiohttp import ClientSession
 from aioamazondevices.api import AmazonEchoApi
+from aioamazondevices.structures import AmazonSaveDataConfig
 
 
 async def sync_alexa_shopping_list() -> int:
@@ -34,11 +36,15 @@ async def sync_alexa_shopping_list() -> int:
     domain = login_data.get("domain", "co.jp")
     base_url = f"https://www.amazon.{domain}"
 
+    save_dir = Path("/tmp/alexa_sync_cache")
+    save_dir.mkdir(parents=True, exist_ok=True)
+
     async with ClientSession() as session:
         api = AmazonEchoApi(
             client_session=session,
             login_email=email,
             login_password=password,
+            save_data=AmazonSaveDataConfig(path=save_dir),
             login_data=login_data,
         )
         await api.login.login_mode_stored_data()
