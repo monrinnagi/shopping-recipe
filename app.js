@@ -1223,22 +1223,6 @@
     const main = document.getElementById('appMain');
 
     main.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <div class="section-heading">🔗 共有・スプレッドシート管理</div>
-        <button id="copyShareUrlBtn" class="action-card-btn" type="button">
-          <span>👩‍❤️‍👨 家族共有用URLをコピー（キー付き）</span>
-          <span style="color:var(--primary);">コピー</span>
-        </button>
-        <a href="${escHtml(CFG.spreadsheetUrl)}" target="_blank" rel="noopener noreferrer" class="action-card-btn">
-          <span>📊 スプレッドシート（食材・献立DB）を開く</span>
-          <span style="color:var(--primary);">開く ↗</span>
-        </a>
-        <button id="reloadMasterBtn" class="action-card-btn" type="button">
-          <span>🔄 シートの変更を今すぐ再読込</span>
-          <span style="color:var(--primary);">更新</span>
-        </button>
-      </div>
-
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div class="section-heading">⚙️ スーパー売り場順（入口→レジ順）</div>
         ${order.map((catId, idx) => `
@@ -1265,21 +1249,6 @@
         `).join('')}
       </div>
     `;
-
-    document.getElementById('copyShareUrlBtn').onclick = async () => {
-      const shareUrl = `${location.origin}${location.pathname}?key=${encodeURIComponent(accessKey)}`;
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('共有URLをコピーしました！LINE等で送れます');
-      } catch (e) {
-        prompt('このURLをコピーして共有してください', shareUrl);
-      }
-    };
-
-    document.getElementById('reloadMasterBtn').onclick = async () => {
-      const ok = await fetchBootstrap(false);
-      showToast(ok === true ? '最新データを読み込みました！' : '通信エラー：電波を確認してください');
-    };
 
     main.querySelectorAll('[data-move]').forEach((btn) => {
       btn.onclick = () => {
