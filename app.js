@@ -519,26 +519,43 @@
     enqueueAction({ action: 'set_category_order', order });
   }
 
+  function getNextRotation(series, week) {
+    const w = Number(week || 1);
+    const nextSeries = series === 'carb' ? 'lipid' : 'carb';
+    const nextWeek = series === 'carb' ? w : ((w % 4) + 1);
+    const nextLabel = (nextSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + nextWeek + '週目';
+    return { series: nextSeries, week: nextWeek, label: nextLabel };
+  }
+
   function handleCompleteShopping() {
     const st = data.state;
-    const label = (st.activeSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + st.activeWeek + '週目';
+    const compSeries = st.activeSeries;
+    const compWeek = st.activeWeek;
+    const compVer = st.activeVer;
+    const label = (compSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + compWeek + '週目';
+    const nextRot = getNextRotation(compSeries, compWeek);
     const today = new Date();
     const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-    data.history = [{ completedAt: ymd, series: st.activeSeries, week: st.activeWeek, ver: st.activeVer, label }, ...(data.history || [])];
+    data.history = [{ completedAt: ymd, series: compSeries, week: compWeek, ver: compVer, label }, ...(data.history || [])];
+    data.state.activeSeries = nextRot.series;
+    data.state.activeWeek = nextRot.week;
     data.state.checkedMap = {};
     data.state.skippedMap = {};
     data.state.stockBuyMap = {};
     data.state.extrasList = [];
+    ui.expandedMenuDay = null;
+    ui.expandedItemId = null;
     saveCache();
     closeSheet();
-    showToast('買い物完了！履歴に保存＆リセットしました');
+    showToast(`買い物完了！次は「${nextRot.label}」です`);
     render();
+    prefetchCurrentWeekPhotos();
     enqueueAction({
       action: 'complete_shopping',
-      series: st.activeSeries,
-      week: st.activeWeek,
-      ver: st.activeVer,
+      series: compSeries,
+      week: compWeek,
+      ver: compVer,
       label
     });
   }
@@ -861,6 +878,7 @@
   function openCompleteConfirmSheet() {
     const st = data.state;
     const label = (st.activeSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + st.activeWeek + '週目（' + (st.activeVer === '7d' ? '7日' : '5日') + '）';
+    const nextRot = getNextRotation(st.activeSeries, st.activeWeek);
     openSheet(`
       <div class="sheet-head">
         <h2 style="margin:0;font-size:19px;font-weight:900;">🏁 買い物を完了しますか？</h2>
@@ -868,10 +886,11 @@
       </div>
       <div class="sheet-block" style="font-size:14px;line-height:1.6;">
         <div><strong>「${escHtml(label)}」</strong> を履歴に記録します。</div>
+        <div style="color:var(--primary);font-weight:800;">・自動で次回「${escHtml(nextRot.label)}」へ切替</div>
         <div style="color:var(--muted);">・チェックと今週パスをすべてリセット</div>
         <div style="color:var(--muted);">・今週のついで買いを自動消去</div>
       </div>
-      <button id="shConfirmCompleteBtn" class="full-btn primary" type="button">完了してリセットする</button>
+      <button id="shConfirmCompleteBtn" class="full-btn primary" type="button">完了して次回へ進む</button>
       <button id="shCancelCompleteBtn" class="full-btn" type="button">まだ買い物を続ける</button>
     `);
     document.getElementById('shCloseBtn').onclick = closeSheet;
