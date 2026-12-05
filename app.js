@@ -1060,27 +1060,8 @@
 
     // Bind events
     document.getElementById('openStockBtn').onclick = openStockSheet;
-    document.getElementById('alexaSyncBtn').onclick = async () => {
-      const btn = document.getElementById('alexaSyncBtn');
-      if (btn.disabled) return;
-      btn.disabled = true;
-      btn.textContent = '⏳ 取込中…';
-      try {
-        await apiPost({ action: 'trigger_alexa_sync' });
-        showToast('🔄 Alexaリストを取込中…（約20秒で自動反映）');
-      } catch (err) {
-        const msg = String(err && err.message || '');
-        if (msg.includes('github_pat_not_set')) {
-          showToast('⚠️ 初期設定（GitHubトークン）が未完了です');
-        } else {
-          showToast('⚠️ Alexa取込の起動に失敗しました');
-        }
-      } finally {
-        setTimeout(() => {
-          const b = document.getElementById('alexaSyncBtn');
-          if (b) { b.disabled = false; b.textContent = '🔄 Alexa取込'; }
-        }, 4000);
-      }
+    document.getElementById('alexaSyncBtn').onclick = () => {
+      triggerAlexaSyncAction(document.getElementById('alexaSyncBtn'), '🔄 Alexa取込');
     };
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
@@ -1277,6 +1258,164 @@
     });
   }
 
+  async function triggerAlexaSyncAction(btn, defaultLabel) {
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '⏳ 取込中…';
+    try {
+      await apiPost({ action: 'trigger_alexa_sync' });
+      showToast('🔄 Alexaリストを取込中…（約20秒で自動反映）');
+    } catch (err) {
+      const msg = String(err && err.message || '');
+      if (msg.includes('github_pat_not_set')) {
+        showToast('⚠️ 初期設定（GitHubトークン）が未完了です');
+      } else {
+        showToast('⚠️ Alexa取込の起動に失敗しました');
+      }
+    } finally {
+      setTimeout(() => {
+        if (btn && btn.isConnected) {
+          btn.disabled = false;
+          btn.textContent = defaultLabel;
+        }
+      }, 4000);
+    }
+  }
+
+  function formatSyncMeta(meta) {
+    if (!meta || !meta.at) return '毎週日曜 9:00 に自動同期';
+    const d = new Date(meta.at);
+    if (isNaN(d.getTime())) return '毎週日曜 9:00 に自動同期';
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const cnt = typeof meta.count === 'number' ? `（${meta.count}件取込）` : '';
+    return `最終同期：${m}/${day} ${hh}:${mm}${cnt}`;
+  }
+
+  function renderAlexaTab() {
+    const st = data.state;
+    const alexaAll = (st.extrasList || [])
+      .filter((ex) => ex.tag === 'Alexa')
+      .map((ex) => ({
+        id: ex.id,
+        category: CATEGORY_META[ex.category] ? ex.category : guessCategory(ex.name),
+        name: ex.name,
+        qty: 'Alexa',
+        tag: 'Alexa',
+        note: '',
+        isExtra: true,
+        extraChecked: !!ex.checked
+      }));
+    const pending = alexaAll.filter((it) => !it.extraChecked);
+    const done = alexaAll.filter((it) => it.extraChecked);
+
+    const main = document.getElementById('appMain');
+    let html = `
+      <div class="alexa-panel-head">
+        <div>
+          <div class="alexa-meta-title">🔊 Alexa 買い物リスト</div>
+          <div class="alexa-meta-sub">${escHtml(formatSyncMeta(st.lastAlexaSync))}</div>
+          <div class="alexa-meta-sub">※ 買い物タブにも自動で合流しています</div>
+        </div>
+        <button id="alexaTabSyncBtn" class="alexa-sync-btn" type="button">🔄 今すぐ同期</button>
+      </div>
+    `;
+
+    if (pending.length) {
+      html += `
+        <section class="cat-section">
+          <div class="cat-header">
+            <span class="cat-title">未購入の Alexa リスト</span>
+            <span class="cat-count">${pending.length}品</span>
+          </div>
+          <div class="cat-list">
+            ${pending.map((it) => `
+              <div class="item-wrap">
+                <div class="item-card compact">
+                  <button class="check-hit" data-check-id="${escHtml(it.id)}" type="button" aria-label="${escHtml(it.name)}をカゴに入れる">
+                    <span class="check-circle" aria-hidden="true"></span>
+                  </button>
+                  <div class="item-body" data-more-id="${escHtml(it.id)}">
+                    <div class="item-line">
+                      <span class="item-name">${escHtml(it.name)}</span>
+                      <span class="alexa-cat-pill">${escHtml(CATEGORY_META[it.category] || it.category)}</span>
+                    </div>
+                  </div>
+                  <button class="more-btn compact" data-more-id="${escHtml(it.id)}" type="button" aria-label="詳細">⋯</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+    } else {
+      html += `
+        <div class="empty-done-card">
+          <div style="font-size:32px;">🔊</div>
+          <div style="font-size:16px;font-weight:900;margin-top:6px;">Alexaリストに未購入品はありません</div>
+          <div style="font-size:13px;color:var(--muted);margin-top:4px;">Echoに「アレクサ、買い物リストに〇〇を追加」と言うと、毎週日曜9時（または上のボタン）で取り込まれます</div>
+        </div>
+      `;
+    }
+
+    if (done.length) {
+      html += `
+        <div class="done-box">
+          <button id="alexaDoneToggleBtn" class="done-toggle" type="button">
+            <span>✅ カゴに入れた済み（${done.length}）</span>
+            <span>${ui.doneOpen ? '▲' : '▼'}</span>
+          </button>
+          ${ui.doneOpen ? `
+            <div class="done-list">
+              ${done.map((it) => `
+                <button class="done-row" data-uncheck-id="${escHtml(it.id)}" type="button">
+                  <span class="strike">✓ ${escHtml(it.name)}</span>
+                  <span class="undo">戻す</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    main.innerHTML = html;
+
+    document.getElementById('alexaTabSyncBtn').onclick = () => {
+      triggerAlexaSyncAction(document.getElementById('alexaTabSyncBtn'), '🔄 今すぐ同期');
+    };
+
+    const byId = {};
+    alexaAll.forEach((it) => { byId[it.id] = it; });
+
+    main.querySelectorAll('[data-check-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const it = byId[btn.dataset.checkId];
+        if (it) handleToggleCheck(it);
+      };
+    });
+    main.querySelectorAll('[data-more-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const it = byId[btn.dataset.moreId];
+        if (it) openItemSheet(it);
+      };
+    });
+    const dToggle = document.getElementById('alexaDoneToggleBtn');
+    if (dToggle) {
+      dToggle.onclick = () => { ui.doneOpen = !ui.doneOpen; render(); };
+    }
+    main.querySelectorAll('[data-uncheck-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const it = byId[btn.dataset.uncheckId];
+        if (it) handleToggleCheck(it);
+      };
+    });
+  }
+
   function render() {
     const st = data.state;
     const prefix = st.activeSeries === 'lipid' ? '🥗 脂質オフ' : '🥩 糖質オフ';
@@ -1291,12 +1430,13 @@
     document.getElementById('remainCount').textContent = String(remain);
     document.getElementById('progressBar').style.width = `${pct}%`;
 
-    ['shop', 'menu', 'settings'].forEach((t) => {
+    ['shop', 'alexa', 'menu', 'settings'].forEach((t) => {
       const el = document.getElementById('tab-' + t);
       if (el) el.className = 'nav-btn' + (ui.tab === t ? ' active' : '');
     });
 
     if (ui.tab === 'shop') renderShopTab();
+    else if (ui.tab === 'alexa') renderAlexaTab();
     else if (ui.tab === 'menu') renderMenuTab();
     else renderSettingsTab();
   }
@@ -1352,7 +1492,7 @@
     document.getElementById('photoModalStage').onclick = (e) => {
       if (e.target.id === 'photoModalStage') closePhotoModal();
     };
-    ['shop', 'menu', 'settings'].forEach((t) => {
+    ['shop', 'alexa', 'menu', 'settings'].forEach((t) => {
       document.getElementById('tab-' + t).onclick = () => {
         ui.tab = t;
         closeSheet();

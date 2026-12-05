@@ -589,7 +589,7 @@ button, input {
   color: var(--fg);
 }
 
-/* Fixed Bottom Nav (3 tabs) */
+/* Fixed Bottom Nav (4 tabs) */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -598,22 +598,22 @@ button, input {
   z-index: 25;
   background: var(--card);
   border-top: 1px solid var(--border);
-  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
 }
 .bottom-nav-inner {
   max-width: 520px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
 }
 .nav-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 7px 4px;
-  border-radius: 14px;
+  padding: 6px 2px;
+  border-radius: 12px;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -623,8 +623,41 @@ button, input {
   background: var(--primary-soft);
   color: var(--primary);
 }
-.nav-icon { font-size: 20px; line-height: 1.1; }
-.nav-label { font-size: 12px; font-weight: 800; }
+.nav-icon { font-size: 19px; line-height: 1.1; }
+.nav-label { font-size: 11px; font-weight: 800; white-space: nowrap; }
+
+/* Alexa Tab Panel */
+.alexa-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.alexa-meta-title {
+  font-size: 14px;
+  font-weight: 900;
+}
+.alexa-meta-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.alexa-cat-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
 
 /* Bottom Sheet */
 .sheet-overlay {

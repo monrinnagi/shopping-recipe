@@ -95,16 +95,33 @@ async def sync_alexa_shopping_list() -> int:
         ]
         if not active_items:
             print("No active items in Alexa shopping list.")
+            # 0件でも最終同期時刻をGASに記録
+            rec_payload = json.dumps({
+                "key": gas_key,
+                "action": "record_alexa_sync",
+                "count": 0,
+            }).encode("utf-8")
+            rec_req = urllib.request.Request(
+                gas_url,
+                data=rec_payload,
+                headers={"Content-Type": "text/plain;charset=utf-8"},
+                method="POST",
+            )
+            with urllib.request.urlopen(rec_req, timeout=20) as resp:
+                resp.read()
             return 0
 
         names = [str(it["itemName"]).strip() for it in active_items]
         print(f"Found {len(names)} active items: {names}")
 
-        # 3. GAS API (add_extra) へ一括POST
+        # 3. GAS API (add_extra) へ一括POST (tag="Alexa", 1行=1品目保持, 最終同期時刻記録)
         payload = json.dumps({
             "key": gas_key,
             "action": "add_extra",
             "name": "\n".join(names),
+            "tag": "Alexa",
+            "preserveLines": True,
+            "recordAlexaSync": True,
         }).encode("utf-8")
         req = urllib.request.Request(
             gas_url,
