@@ -912,13 +912,10 @@
 
     const order = normalizeOrder(st.categoryOrder);
     let html = `
-      <div class="top-quick-row">
-        <button id="openStockBtn" class="stock-launcher" type="button">
-          <span>🏠 ストック確認</span>
-          <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 ›' : '確認 ›'}</span>
-        </button>
-        <button id="alexaSyncBtn" class="alexa-sync-btn" type="button">🔄 Alexa取込</button>
-      </div>
+      <button id="openStockBtn" class="stock-launcher" type="button">
+        <span>🏠 出発前ストック確認</span>
+        <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 買う ›' : '確認する ›'}</span>
+      </button>
     `;
 
     let any = false;
@@ -1060,9 +1057,6 @@
 
     // Bind events
     document.getElementById('openStockBtn').onclick = openStockSheet;
-    document.getElementById('alexaSyncBtn').onclick = () => {
-      triggerAlexaSyncAction(document.getElementById('alexaSyncBtn'), '🔄 Alexa取込');
-    };
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
     const extraInp = document.getElementById('extraInput');
