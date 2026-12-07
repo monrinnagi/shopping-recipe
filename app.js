@@ -856,7 +856,7 @@
           </div>
         </div>
         <button id="shRemoveExtraBtn" class="full-btn danger" type="button">
-          🗑 このついで買いを削除
+          ${item.tag === 'Alexa' ? '🗑 このAlexaアイテムを削除' : '🗑 このついで買いを削除'}
         </button>
       `}
     `);
