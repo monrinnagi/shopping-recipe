@@ -13,7 +13,7 @@
     chilled: '🧈 豆腐・納豆・冷蔵',
     frozen: '❄️ 冷凍',
     dry: '🥫 缶詰・乾物・麺',
-    stock_buy: '🧂 ストック補充',
+    stock_buy: '🧂 ストック食材',
     other: '🧴 日用品・その他'
   };
   const DEFAULT_CAT_ORDER = Object.keys(CATEGORY_META);
@@ -245,15 +245,15 @@
 
   function getDisplayShoppingList() {
     const st = data.state;
-    const weekItems = getActiveWeekItems();
-    const regular = weekItems.filter((it) => !it.isStock);
-    const stockAdded = weekItems
-      .filter((it) => it.isStock && st.stockBuyMap[it.id])
-      .map((it) => ({
-        ...it,
-        category: 'stock_buy',
-        note: it.note || '出発前ストック確認から追加'
-      }));
+    const weekItems = getActiveWeekItems().map((it) => {
+      if (it.isStock) {
+        return {
+          ...it,
+          category: CATEGORY_META[it.category] ? it.category : 'stock_buy'
+        };
+      }
+      return it;
+    });
     const extras = (st.extrasList || []).map((ex) => ({
       id: ex.id,
       category: CATEGORY_META[ex.category] ? ex.category : guessCategory(ex.name),
@@ -264,7 +264,7 @@
       isExtra: true,
       extraChecked: !!ex.checked
     }));
-    return [...regular, ...stockAdded, ...extras];
+    return [...weekItems, ...extras];
   }
 
   function isItemChecked(it) {
@@ -907,16 +907,8 @@
     const done = all.filter((it) => isItemChecked(it) && !skippedMap[it.id]);
     const skipped = all.filter((it) => !!skippedMap[it.id]);
 
-    const stocks = getActiveWeekItems().filter((it) => it.isStock);
-    const stockBuyCount = stocks.filter((s) => st.stockBuyMap && st.stockBuyMap[s.id]).length;
-
     const order = normalizeOrder(st.categoryOrder);
-    let html = `
-      <button id="openStockBtn" class="stock-launcher" type="button">
-        <span>🏠 出発前ストック確認</span>
-        <span class="stock-badge ${stockBuyCount ? 'active' : ''}">${stockBuyCount ? stockBuyCount + '品 買う ›' : '確認する ›'}</span>
-      </button>
-    `;
+    let html = '';
 
     let any = false;
     order.forEach((catId) => {
@@ -1056,7 +1048,6 @@
     main.innerHTML = html;
 
     // Bind events
-    document.getElementById('openStockBtn').onclick = openStockSheet;
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
     const extraInp = document.getElementById('extraInput');
