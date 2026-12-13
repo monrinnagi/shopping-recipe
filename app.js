@@ -943,7 +943,8 @@
                 </div>
               `;
             }
-            const inlineMeta = [it.qty, it.note ? `(${it.note})` : ''].filter(Boolean).join(' ');
+            const qtyText = it.qty && it.qty !== '確認' ? it.qty : '';
+            const inlineMeta = [qtyText, it.note ? `(${it.note})` : ''].filter(Boolean).join(' ');
             return `
               <div class="item-wrap">
                 <div class="item-card compact">
