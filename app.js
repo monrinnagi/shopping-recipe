@@ -875,6 +875,77 @@
     }
   }
 
+  function openLunchSheet() {
+    openSheet(`
+      <div class="sheet-head">
+        <h2 style="margin:0;font-size:18px;font-weight:900;">🍱 ランチ分を追加</h2>
+        <button class="sheet-close" id="shCloseBtn" type="button">✕</button>
+      </div>
+      <div class="sheet-block" style="gap:8px;">
+        <div style="font-size:13px;font-weight:800;color:var(--primary);">📅 iCloudカレンダーから自動計算</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.5;">
+          平日5日 −（綾音出社日・お弁当おやすみ）− 1日<br />
+          ※ 鶏むね肉 250g/日・卵 2個/日（2人合計）
+        </div>
+        <button id="shAutoLunchBtn" class="full-btn primary" type="button">📅 カレンダーから自動計算して追加</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:13px;font-weight:800;color:var(--muted);">または日数を手動で選ぶ（上書き追加）</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${[1, 2, 3, 4, 5].map((d) => `
+            <button class="choice-btn ${d === 3 ? 'active' : ''}" data-lunch-days="${d}" type="button" style="text-align:left;padding:10px 12px;font-size:14px;">
+              <strong>${d}日分</strong>（鶏むね肉 ${d * 250}g ／ 卵 ${d * 2}個）
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `);
+
+    document.getElementById('shCloseBtn').onclick = closeSheet;
+    document.getElementById('shAutoLunchBtn').onclick = async () => {
+      const btn = document.getElementById('shAutoLunchBtn');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '⏳ カレンダー確認中…';
+      try {
+        const res = await apiPost({ action: 'calc_and_add_lunch' });
+        if (res.state) data.state = res.state;
+        saveCache();
+        closeSheet();
+        render();
+        const info = res.lunchInfo || {};
+        const exList = (info.excludedDays || []).map((x) => `${String(x.date || '').slice(5)} ${x.reasons.join('/')}`).join('、');
+        if (info.lunchDays > 0) {
+          showToast(`🍱 ${info.lunchDays}日分（鶏むね${info.chickenGrams}g・卵${info.eggsCount}個）を追加${exList ? '（除外：' + exList + '）' : ''}`);
+        } else {
+          showToast(`🍱 今週はランチ分0日でした${exList ? '（除外：' + exList + '）' : ''}`);
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '📅 カレンダーから自動計算して追加';
+        showToast('⚠️ カレンダー取得に失敗しました。下の手動ボタンをお試しください');
+      }
+    };
+
+    document.querySelectorAll('[data-lunch-days]').forEach((btn) => {
+      btn.onclick = () => {
+        const days = Number(btn.dataset.lunchDays);
+        // 楽観的UI反映
+        data.state.extrasList = (data.state.extrasList || []).filter((x) => !(x && x.tag === 'ランチ分' && !x.checked));
+        const now = Date.now();
+        data.state.extrasList.push(
+          { id: 'ex_' + now + '_c', name: `鶏むね肉（${days * 250}g）`, category: 'meat', tag: 'ランチ分', checked: false, createdAt: now },
+          { id: 'ex_' + (now + 1) + '_e', name: `卵（${days * 2}個）`, category: 'chilled', tag: 'ランチ分', checked: false, createdAt: now + 1 }
+        );
+        saveCache();
+        closeSheet();
+        showToast(`🍱 ランチ${days}日分（鶏むね${days * 250}g・卵${days * 2}個）を追加`);
+        render();
+        enqueueAction({ action: 'set_lunch_days', days });
+      };
+    });
+  }
+
   function openCompleteConfirmSheet() {
     const st = data.state;
     const label = (st.activeSeries === 'lipid' ? '脂質オフ ' : '糖質オフ ') + st.activeWeek + '週目（' + (st.activeVer === '7d' ? '7日' : '5日') + '）';
@@ -908,7 +979,12 @@
     const skipped = all.filter((it) => !!skippedMap[it.id]);
 
     const order = normalizeOrder(st.categoryOrder);
-    let html = '';
+    let html = `
+      <button id="openLunchBtn" class="stock-launcher" type="button">
+        <span>🍱 ランチ分を追加（カレンダー自動計算）</span>
+        <span class="stock-badge active">追加 ›</span>
+      </button>
+    `;
 
     let any = false;
     order.forEach((catId) => {
@@ -1049,6 +1125,7 @@
     main.innerHTML = html;
 
     // Bind events
+    document.getElementById('openLunchBtn').onclick = openLunchSheet;
     document.getElementById('completeBtn').onclick = openCompleteConfirmSheet;
 
     const extraInp = document.getElementById('extraInput');
