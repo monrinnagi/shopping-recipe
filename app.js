@@ -724,20 +724,33 @@
   function openWeekSheet() {
     const st = data.state;
     const rec = computeRecommendation();
+    const isAlreadyRec = st.activeSeries === rec.series && Number(st.activeWeek) === Number(rec.week);
+    const afterNext = getNextRotation(st.activeSeries, st.activeWeek);
     openSheet(`
       <div class="sheet-head">
         <h2 style="margin:0;font-size:18px;font-weight:900;">週・日数をえらぶ</h2>
         <button class="sheet-close" id="shCloseBtn" type="button">✕</button>
       </div>
 
-      <div class="sheet-block" style="flex-direction:row;align-items:center;justify-content:space-between;">
-        <div>
-          <div style="font-size:12px;font-weight:800;color:var(--primary);">✨ 次回のおすすめローテ</div>
-          <div style="font-size:16px;font-weight:900;margin-top:2px;">${escHtml(rec.text)}</div>
-          ${rec.prevText ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">${escHtml(rec.prevText)}</div>` : ''}
+      ${isAlreadyRec ? `
+        <div class="sheet-block" style="flex-direction:row;align-items:center;justify-content:space-between;">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:var(--success);">✓ ローテ通り選択中</div>
+            <div style="font-size:15px;font-weight:900;margin-top:2px;">この次は ${escHtml(afterNext.label)}</div>
+            ${rec.prevText ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">${escHtml(rec.prevText)}</div>` : ''}
+          </div>
+          <span style="flex-shrink:0;padding:6px 10px;border-radius:10px;font-size:12px;font-weight:800;background:var(--primary-soft);color:var(--primary);">自動切替</span>
         </div>
-        <button id="shJumpRecBtn" class="btn-primary" type="button">これにする</button>
-      </div>
+      ` : `
+        <div class="sheet-block" style="flex-direction:row;align-items:center;justify-content:space-between;">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:var(--primary);">✨ おすすめローテ</div>
+            <div style="font-size:16px;font-weight:900;margin-top:2px;">${escHtml(rec.text)}</div>
+            ${rec.prevText ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">${escHtml(rec.prevText)}</div>` : ''}
+          </div>
+          <button id="shJumpRecBtn" class="btn-primary" type="button">これにする</button>
+        </div>
+      `}
 
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div style="font-size:13px;font-weight:800;color:var(--muted);">日数バージョン</div>
@@ -767,7 +780,8 @@
     `);
 
     document.getElementById('shCloseBtn').onclick = closeSheet;
-    document.getElementById('shJumpRecBtn').onclick = () => handleSelectWeek(rec.series, rec.week, st.activeVer);
+    const jumpRecBtn = document.getElementById('shJumpRecBtn');
+    if (jumpRecBtn) jumpRecBtn.onclick = () => handleSelectWeek(rec.series, rec.week, st.activeVer);
     document.querySelectorAll('[data-ver]').forEach((btn) => {
       btn.onclick = () => handleSelectWeek(st.activeSeries, st.activeWeek, btn.dataset.ver);
     });
